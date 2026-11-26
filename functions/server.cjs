@@ -1180,7 +1180,14 @@ var firebaseConfig = {
 var app = (0, import_app.initializeApp)(firebaseConfig);
 var auth = (0, import_auth.getAuth)(app);
 var firestoreDbId = getEnvVar("VITE_FIRESTORE_DATABASE_ID") || "ai-studio-09694ade-3353-47cf-8db0-531b70401d1b";
-var db = (0, import_firestore.getFirestore)(app, firestoreDbId);
+var db = (0, import_firestore.initializeFirestore)(
+  app,
+  {
+    ignoreUndefinedProperties: true,
+    experimentalAutoDetectLongPolling: true
+  },
+  firestoreDbId
+);
 var storage = (0, import_storage.getStorage)(app);
 async function testConnection() {
   try {
@@ -1494,6 +1501,33 @@ app2.get("/api/auth-token", async (req, res) => {
     const token = await getValidToken(force);
     return res.json({ success: true, token });
   } catch (err) {
+    return res.status(500).json({ success: false, message: err.message });
+  }
+});
+app2.post("/api/auth/resolve-cpf", async (req, res) => {
+  res.setHeader("Content-Type", "application/json");
+  try {
+    const rawCpf = req.body?.cpf;
+    const cleanCpf = typeof rawCpf === "string" ? rawCpf.replace(/\D/g, "").slice(0, 11) : "";
+    if (!cleanCpf || cleanCpf.length !== 11) {
+      return res.status(400).json({ success: false, message: "CPF inv\xE1lido." });
+    }
+    const usersCol = (0, import_firestore3.collection)(db, "users");
+    const q = (0, import_firestore3.query)(usersCol, (0, import_firestore3.where)("cpf", "==", cleanCpf), (0, import_firestore3.limit)(1));
+    const snap = await (0, import_firestore3.getDocs)(q);
+    if (snap.empty) {
+      return res.json({ success: true, found: false });
+    }
+    const userData = snap.docs[0].data();
+    const realEmail = userData.emailReal || userData.email || "";
+    return res.json({
+      success: true,
+      found: true,
+      email: String(realEmail).trim().toLowerCase(),
+      name: userData.name || ""
+    });
+  } catch (err) {
+    console.error("[Backend Auth resolve-cpf Error]", err);
     return res.status(500).json({ success: false, message: err.message });
   }
 });
@@ -1951,7 +1985,7 @@ async function handleSearchProductImages(req, res) {
     if (!q) {
       return res.json({ success: true, results: [] });
     }
-    const limit = parseInt(String(req.query?.limit || "12"), 10) || 12;
+    const limit2 = parseInt(String(req.query?.limit || "12"), 10) || 12;
     const vqdRes = await fetch(`https://duckduckgo.com/?q=${encodeURIComponent(q)}`, {
       headers: { "User-Agent": DDG_USER_AGENT }
     });
@@ -1969,7 +2003,7 @@ async function handleSearchProductImages(req, res) {
       }
     });
     const data = await imgRes.json();
-    const results = (data.results || []).filter((r) => r.image && !r.image.endsWith(".svg") && !r.image.includes("favicon")).slice(0, limit).map((r) => ({
+    const results = (data.results || []).filter((r) => r.image && !r.image.endsWith(".svg") && !r.image.includes("favicon")).slice(0, limit2).map((r) => ({
       title: r.title,
       image: r.image,
       thumbnail: r.thumbnail || r.image,
@@ -2073,7 +2107,7 @@ async function handleSearchProductWebIntel(req, res) {
     if (!q) {
       return res.json({ success: true, results: [], insights: {} });
     }
-    const limit = parseInt(String(req.query?.limit || "8"), 10) || 8;
+    const limit2 = parseInt(String(req.query?.limit || "8"), 10) || 8;
     const duckRes = await fetch(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(q)}`, {
       headers: { "User-Agent": DDG_USER_AGENT }
     });
@@ -2105,7 +2139,7 @@ async function handleSearchProductWebIntel(req, res) {
           }
         }
         webResults.push({ title: cleanTitle, snippet: cleanSnippet, source, link });
-        if (webResults.length >= limit) break;
+        if (webResults.length >= limit2) break;
       }
     }
     const insights = extractFootwearInsights(webResults);

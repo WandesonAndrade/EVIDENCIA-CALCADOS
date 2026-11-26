@@ -52,85 +52,110 @@ export const firebaseAuthService = {
         existingProfile = snap.data() as UserProfile;
       }
 
-      // 2. Se o documento não existir por UID, busca por vínculo de emailReal, googleEmail ou email existente
-      if (!existingProfile && email) {
-        const usersCol = collection(db, "users");
-
-        // 2.1 Busca por emailReal
-        const qEmailReal = query(usersCol, where("emailReal", "==", email));
-        const snapReal = await getDocs(qEmailReal);
-        if (!snapReal.empty) {
-          existingProfile = snapReal.docs[0].data() as UserProfile;
-        }
-
-        // 2.2 Busca por googleEmail
-        if (!existingProfile) {
-          const qGoogle = query(usersCol, where("googleEmail", "==", email));
-          const snapGoogle = await getDocs(qGoogle);
-          if (!snapGoogle.empty) {
-            existingProfile = snapGoogle.docs[0].data() as UserProfile;
+      // 2. Se o documento não existir por UID, busca vínculo seguro via backend Admin SDK (/api/auth/resolve-email)
+      if ((!existingProfile || existingProfile.role === "customer") && email) {
+        try {
+          const idToken = await user.getIdToken();
+          const res = await fetch("/api/auth/resolve-email", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${idToken}`,
+            },
+          });
+          if (res.ok) {
+            const data = await res.json();
+            if (data?.found && data.profile) {
+              const matched = data.profile as UserProfile;
+              if (!existingProfile) {
+                existingProfile = matched;
+              }
+              if (
+                matched.role === "admin" ||
+                matched.role === "seller" ||
+                matched.isAuthorizedCollaborator
+              ) {
+                existingProfile = {
+                  ...(existingProfile || {}),
+                  ...matched,
+                  role: matched.role || "admin",
+                };
+                preAuthDocId = data.docId || null;
+              }
+            }
           }
-        }
-
-        // 2.3 Busca por email cadastrado
-        if (!existingProfile) {
-          const qEmail = query(usersCol, where("email", "==", email));
-          const snapEmail = await getDocs(qEmail);
-          if (!snapEmail.empty) {
-            existingProfile = snapEmail.docs[0].data() as UserProfile;
-          }
+        } catch (resolveEmailErr) {
+          console.warn("Aviso ao resolver vínculo de e-mail via backend:", resolveEmailErr);
         }
       }
 
-      // 3. Verificação de permissões e whitelist de colaboradores
+      // 2b/3. Fallback client-side protegido (ignora graciosamente se /users estiver restrito a isOwner)
+      if (!existingProfile && email) {
+        try {
+          const usersCol = collection(db, "users");
+          for (const field of ["emailReal", "googleEmail", "email"] as const) {
+            const snapMatch = await getDocs(query(usersCol, where(field, "==", email)));
+            if (!snapMatch.empty) {
+              existingProfile = snapMatch.docs[0].data() as UserProfile;
+              break;
+            }
+          }
+        } catch {
+          // Esperado quando /users/{userId} exige isOwner(userId)
+        }
+      }
+
       if (!existingProfile || existingProfile.role === "customer") {
         if (email) {
-          const q = query(collection(db, "users"), where("email", "==", email));
-          const querySnap = await getDocs(q);
-          if (!querySnap.empty) {
-            const teamDoc =
-              querySnap.docs.find((d) => {
-                const data = d.data();
-                return (
-                  data.role === "admin" ||
-                  data.role === "seller" ||
-                  data.isAuthorizedCollaborator
-                );
-              }) || querySnap.docs[0];
+          try {
+            const q = query(collection(db, "users"), where("email", "==", email));
+            const querySnap = await getDocs(q);
+            if (!querySnap.empty) {
+              const teamDoc =
+                querySnap.docs.find((d) => {
+                  const data = d.data();
+                  return (
+                    data.role === "admin" ||
+                    data.role === "seller" ||
+                    data.isAuthorizedCollaborator
+                  );
+                }) || querySnap.docs[0];
 
-            const teamData = teamDoc.data() as UserProfile;
-            if (
-              teamData.role === "admin" ||
-              teamData.role === "seller" ||
-              teamData.isAuthorizedCollaborator
-            ) {
-              existingProfile = {
-                ...(existingProfile || {}),
-                ...teamData,
-                role: "admin",
-              };
-              preAuthDocId = teamDoc.id;
+              const teamData = teamDoc.data() as UserProfile;
+              if (
+                teamData.role === "admin" ||
+                teamData.role === "seller" ||
+                teamData.isAuthorizedCollaborator
+              ) {
+                existingProfile = {
+                  ...(existingProfile || {}),
+                  ...teamData,
+                  role: "admin",
+                };
+                preAuthDocId = teamDoc.id;
+              }
+            } else {
+              const teamQuery = query(
+                collection(db, "users"),
+                where("role", "in", ["admin", "seller"]),
+              );
+              const teamSnap = await getDocs(teamQuery);
+              const matchedDoc = teamSnap.docs.find((d) => {
+                const dEmail = (d.data().email || "").toLowerCase().trim();
+                return dEmail === email;
+              });
+              if (matchedDoc) {
+                const teamData = matchedDoc.data() as UserProfile;
+                existingProfile = {
+                  ...(existingProfile || {}),
+                  ...teamData,
+                  role: "admin",
+                };
+                preAuthDocId = matchedDoc.id;
+              }
             }
-          } else {
-            // Fallback de varredura case-insensitive na equipe
-            const teamQuery = query(
-              collection(db, "users"),
-              where("role", "in", ["admin", "seller"]),
-            );
-            const teamSnap = await getDocs(teamQuery);
-            const matchedDoc = teamSnap.docs.find((d) => {
-              const dEmail = (d.data().email || "").toLowerCase().trim();
-              return dEmail === email;
-            });
-            if (matchedDoc) {
-              const teamData = matchedDoc.data() as UserProfile;
-              existingProfile = {
-                ...(existingProfile || {}),
-                ...teamData,
-                role: "admin",
-              };
-              preAuthDocId = matchedDoc.id;
-            }
+          } catch {
+            // Esperado quando /users/{userId} exige isOwner(userId)
           }
         }
       }
@@ -482,30 +507,21 @@ export const firebaseAuthService = {
       const snap = await getDoc(userRef);
 
       // 2. Verifica se há cadastro prévio vinculado por emailReal, googleEmail ou email
+      // via backend seguro (Admin SDK), pois /users só permite leitura ao próprio dono
       let hasLinkedDoc = false;
-      if (email) {
-        const usersCol = collection(db, "users");
-
-        const qEmailReal = query(usersCol, where("emailReal", "==", email));
-        const snapReal = await getDocs(qEmailReal);
-        if (!snapReal.empty) {
-          hasLinkedDoc = true;
-        }
-
-        if (!hasLinkedDoc) {
-          const qGoogle = query(usersCol, where("googleEmail", "==", email));
-          const snapGoogle = await getDocs(qGoogle);
-          if (!snapGoogle.empty) {
-            hasLinkedDoc = true;
+      if (email && !snap.exists()) {
+        try {
+          const idToken = await result.user.getIdToken();
+          const res = await fetch("/api/auth/resolve-email", {
+            method: "POST",
+            headers: { Authorization: `Bearer ${idToken}` },
+          });
+          if (res.ok) {
+            const data = await res.json();
+            hasLinkedDoc = Boolean(data?.found);
           }
-        }
-
-        if (!hasLinkedDoc) {
-          const qEmail = query(usersCol, where("email", "==", email));
-          const snapEmail = await getDocs(qEmail);
-          if (!snapEmail.empty) {
-            hasLinkedDoc = true;
-          }
+        } catch (resolveErr) {
+          console.warn("📌 Aviso ao verificar vínculo de e-mail via backend:", resolveErr);
         }
       }
 

@@ -69,16 +69,13 @@ export async function checkCpfPreRegistration(rawCpf: string): Promise<CpfCheckR
       }
     }
 
-    // 2. Se não estiver em pre_registered_clients, checa se já existe em users
-    const usersCol = collection(db, 'users');
-    const q = query(usersCol, where('cpf', '==', cpf), limit(1));
-    const userSnap = await getDocs(q);
+    // 2. Se não estiver em pre_registered_clients, checa via backend seguro se já existe em users
+    const existingAccount = await resolveEmailByCpf(cpf);
 
-    if (!userSnap.empty) {
-      const existingUser = userSnap.docs[0].data() as UserProfile;
+    if (existingAccount) {
       return {
         status: 'already_registered',
-        name: existingUser.name,
+        name: existingAccount.name,
         message: 'Este CPF já possui cadastro ativo no site. Faça login com sua senha.',
       };
     }
