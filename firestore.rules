@@ -34,8 +34,12 @@ service cloud.firestore {
     }
 
     // Regra para Usuários e suas subcoleções (carrinho, favoritos, etc.)
-    match /users/{document=**} {
-      allow read, write: if true;
+    match /users/{userId} {
+      allow read, write: if isOwner(userId);
+
+      match /{subcollection=**} {
+        allow read, write: if isOwner(userId);
+      }
     }
 
     // Regra para Clientes Pré-Cadastrados da Loja Física (Onboarding)
@@ -66,7 +70,7 @@ service cloud.firestore {
     // Regra para Catálogo de Produtos
     match /products/{productId} {
       allow read: if true;
-      allow write: if isAuth();
+      allow write: if isAdmin() || isTeamMember();
     }
 
     // Regra para Kits de Produtos (Composição e fotos)
@@ -78,20 +82,20 @@ service cloud.firestore {
     // Regra para Categorias de Produtos
     match /categories/{categoryId} {
       allow read: if true;
-      allow write: if isAuth();
+      allow write: if isAdmin() || isTeamMember();
     }
 
     // Regra para Pedidos da Loja (Leitura e gravação para Checkout e Gestão)
     match /orders/{orderId} {
       allow create: if true; // Permite checkout público
-      allow read: if isAuth();
-      allow update, delete: if isAuth();
+      allow read: if isAuth() && (resource.data.userId == request.auth.uid || isTeamMember());
+      allow update, delete: if isAdmin() || isTeamMember();
     }
 
     // Regra para Vendedores (Sellers)
     match /sellers/{sellerId} {
       allow read: if true;
-      allow write: if isAuth();
+      allow write: if isAdmin() || isTeamMember();
     }
 
     // Regra para Campanhas Promocionais (Promotions)
@@ -103,18 +107,18 @@ service cloud.firestore {
     // Regra para Configurações Gerais (Saldão, etc.)
     match /settings/{document=**} {
       allow read: if true;
-      allow write: if isAuth();
+      allow write: if isAdmin() || isTeamMember();
     }
 
     // Regra para Configurações da Loja (CMS Layout, Banners, Contatos)
     match /storeConfig/{document=**} {
       allow read: if true;
-      allow write: if isAuth();
+      allow write: if isAdmin() || isTeamMember();
     }
 
-    // Regra para Transações Pix (Meu Crediário e Auditoria Financeira)
+    // Regra para Transações Pix (Bloqueado para clientes; gerenciado via Cloud Functions)
     match /pix_transacoes/{transacaoId} {
-      allow read, write: if true;
+      allow read, write: if false;
     }
 
     // Regra para Embalagens e Caixas de Frete
