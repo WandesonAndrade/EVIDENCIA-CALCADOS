@@ -772,3 +772,9 @@ Este arquivo é a memória persistente do projeto (AG Kit), consolidando decisõ
       - `tests/test-email-migration.ts`: 15 testes automatizados cobrindo detecção de domínios, rejeição de domínios fictícios e mapeamento de erros de reautenticação (100% de aprovação).
       - `tests/test-cpf-auth.ts`: 19 testes automatizados de validação de CPF e erros (100% de aprovação).
       - `npx tsc --noEmit` com 0 erros e `npm run build` bem-sucedido.
+
+59. **Auditoria de Segurança de Dados Cadastrais & Plano Pendente (Agendado):**
+    - Auditoria registrada em `plano-correcoes-seguranca.md` (artefato da sessão) para implementação na próxima etapa:
+      - **Prioridade 1 (`firestore.rules` + `AppContext.tsx`):** bloquear auto-promoção de `role`/`isAdmin`/`isAuthorizedCollaborator` em `/users/{userId}` (e higienizar `updateUserProfile`), restringir `pre_registered_clients` para `get` + transição estrita `pending -> registered`, e fechar `write` de `kits`, `promotions`, `shipping_boxes`, `creditRequests` e criação segura de `orders`.
+      - **Prioridade 2 (Passo 2 — Cloud Functions Admin SDK):** mover consulta ao ERP MobLink e validação/rate-limit de data de nascimento para `functions/src/index.ts` (removendo credenciais do ERP de `src/lib/evidenciaAuth.ts`) e mitigar enumeração de PII em `/api/auth/resolve-cpf`.
+      - **Prioridade 3 (`AppContext.tsx`):** reduzir dados sensíveis (PII) persistidos em texto plano no `localStorage` (`evidencia_user` / `evidencia_users`).
