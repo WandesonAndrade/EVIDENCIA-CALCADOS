@@ -22,9 +22,27 @@ import {
 import { auth, db } from '../../lib/firebase';
 import { cleanCpf, isValidCpf } from './cpfUtils';
 import { getFriendlyAuthErrorMessage } from './authErrors';
-import { CpfCheckResult, PreRegisteredClient } from './types';
+import { ActivateErpClientInput, CpfCheckResult, PreRegisteredClient } from './types';
 import { firebaseAuthService } from '../../services/firebaseAuthService';
+import { firstAccessAuthService } from '../../services/firstAccessAuthService';
 import { UserProfile } from '../../types';
+
+const ERP_LOOKUP_TIMEOUT_MS = 6000;
+
+export function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('ERP_TIMEOUT')), ms);
+    promise
+      .then((val) => {
+        clearTimeout(timer);
+        resolve(val);
+      })
+      .catch((err) => {
+        clearTimeout(timer);
+        reject(err);
+      });
+  });
+}
 
 /**
  * Serviço modular para fluxo de Onboarding, Login e Redefinição de Senha por CPF
@@ -32,10 +50,11 @@ import { UserProfile } from '../../types';
  */
 
 /**
- * 1. Verifica status do CPF antes do cadastro
- * - Se estiver em pre_registered_clients e status === 'pending': retorna nome pré-cadastrado
- * - Se estiver com status === 'registered': avisa que já possui cadastro
- * - Se não existir em pre_registered_clients: verifica se já existe em users, senão permite novo cadastro
+ * 1. Verifica status do CPF no fluxo unificado (Continuar):
+ *    1) Já possui conta ativa no site (users via resolve-cpf) -> 'already_registered'
+ *    2) Pré-cadastrado no Firestore (pre_registered_clients) -> 'pre_registered_pending' ou 'already_registered'
+ *    3) Cliente da loja física (MobLink ERP, timeout 6s) -> 'erp_first_access' (ou erpUnavailable se falhar)
+ *    4) Nenhum dos anteriores -> 'not_pre_registered' (novo cliente)
  */
 export async function checkCpfPreRegistration(rawCpf: string): Promise<CpfCheckResult> {
   const cpf = cleanCpf(rawCpf);
@@ -48,30 +67,8 @@ export async function checkCpfPreRegistration(rawCpf: string): Promise<CpfCheckR
   }
 
   try {
-    // 1. Consulta o documento pre_registered_clients/{cpf}
-    const preRef = doc(db, 'pre_registered_clients', cpf);
-    const preSnap = await getDoc(preRef);
-
-    if (preSnap.exists()) {
-      const data = preSnap.data() as PreRegisteredClient;
-      if (data.status === 'pending') {
-        return {
-          status: 'pre_registered_pending',
-          name: data.name || '',
-        };
-      }
-      if (data.status === 'registered') {
-        return {
-          status: 'already_registered',
-          name: data.name,
-          message: 'Este CPF já possui cadastro ativo. Por favor, faça login com sua senha ou redefina o acesso.',
-        };
-      }
-    }
-
-    // 2. Se não estiver em pre_registered_clients, checa via backend seguro se já existe em users
+    // 1. Checa via backend seguro se já existe conta ativa em users
     const existingAccount = await resolveEmailByCpf(cpf);
-
     if (existingAccount) {
       return {
         status: 'already_registered',
@@ -80,7 +77,66 @@ export async function checkCpfPreRegistration(rawCpf: string): Promise<CpfCheckR
       };
     }
 
-    // 3. Não pré-cadastrado na loja física nem cadastrado no site -> Permite novo cadastro no site
+    // 2. Consulta o documento pre_registered_clients/{cpf}
+    try {
+      const preRef = doc(db, 'pre_registered_clients', cpf);
+      const preSnap = await getDoc(preRef);
+
+      if (preSnap.exists()) {
+        const data = preSnap.data() as PreRegisteredClient;
+        if (data.status === 'pending') {
+          return {
+            status: 'pre_registered_pending',
+            name: data.name || '',
+          };
+        }
+        if (data.status === 'registered') {
+          return {
+            status: 'already_registered',
+            name: data.name,
+            message: 'Este CPF já possui cadastro ativo. Por favor, faça login com sua senha ou redefina o acesso.',
+          };
+        }
+      }
+    } catch (preErr) {
+      console.warn('[cpfAuthService] Aviso ao consultar pre_registered_clients:', preErr);
+    }
+
+    // 3. Consulta cliente da loja física no MobLink ERP com timeout de 6s
+    try {
+      const erpStatus = await withTimeout(
+        firstAccessAuthService.checkMoblinkCpfStatus(cpf),
+        ERP_LOOKUP_TIMEOUT_MS
+      );
+
+      if (erpStatus.locked) {
+        return {
+          status: 'erp_first_access',
+          locked: true,
+          message:
+            erpStatus.lockMessage ||
+            'Por segurança, o acesso para este CPF está temporariamente suspenso.',
+        };
+      }
+
+      if (erpStatus.found) {
+        return {
+          status: 'erp_first_access',
+          maskedName: erpStatus.maskedName || 'Cliente Evidência',
+          name: erpStatus.rawClientName || '',
+        };
+      }
+    } catch (erpErr) {
+      console.warn('[cpfAuthService] ERP indisponível ou timeout ao verificar CPF:', erpErr);
+      return {
+        status: 'not_pre_registered',
+        erpUnavailable: true,
+        message:
+          'Não foi possível consultar o cadastro da loja física no momento. Você pode tentar novamente ou seguir como novo cliente.',
+      };
+    }
+
+    // 4. Não encontrado no site, pré-cadastro ou loja física -> Novo cliente
     return {
       status: 'not_pre_registered',
       message: 'Novo cliente! Preencha seu nome, e-mail e senha para criar sua conta.',
@@ -337,4 +393,73 @@ export async function requestPasswordResetByCpf(rawCpf: string): Promise<{ succe
     console.error('[cpfAuthService] Erro ao disparar redefinição de senha:', err);
     throw new Error(getFriendlyAuthErrorMessage(err));
   }
+}
+
+/**
+ * 5. Fluxo de Primeiro Acesso Unificado (Cliente da Loja Física - MobLink ERP)
+ * - Valida a data de nascimento contra o MobLink ERP
+ * - Cria a conta no Firebase Auth já com e-mail real (evita o modal de migração posterior)
+ * - Vincula metadados do ERP (isErpCustomer, moblinkId, dataNascimento) ao perfil em users/{uid}
+ */
+export async function activateErpClient(params: ActivateErpClientInput): Promise<UserProfile> {
+  const cleanCpfValue = cleanCpf(params.cpf);
+  const cleanDobDigits = String(params.dob || '').replace(/\D/g, '');
+  const cleanEmail = String(params.email || '').trim().toLowerCase();
+
+  if (!isValidCpf(cleanCpfValue)) {
+    throw new Error('Por favor, informe um CPF válido com 11 dígitos.');
+  }
+  if (cleanDobDigits.length !== 8) {
+    throw new Error('Digite uma Data de Nascimento válida no formato DD/MM/AAAA.');
+  }
+  if (!cleanEmail || !cleanEmail.includes('@')) {
+    throw new Error('Por favor, informe um e-mail real válido.');
+  }
+  if (!params.password || params.password.length < 6) {
+    throw new Error('Crie uma senha com no mínimo 6 caracteres.');
+  }
+
+  // 1. Valida a data de nascimento no MobLink ERP
+  const erpClient = await firstAccessAuthService.validateDobOnly(cleanCpfValue, params.dob);
+
+  // 2. Cria a conta no Firebase Auth + users/{uid} já com e-mail real
+  const createdProfile = await registerClient({
+    cpf: cleanCpfValue,
+    name: erpClient.name || 'Cliente Evidência',
+    email: cleanEmail,
+    password: params.password,
+    phone: params.phone?.trim() || erpClient.telefone || '',
+  });
+
+  // 3. Enriquece users/{uid} com metadados da loja física (não bloqueante)
+  const moblinkId = erpClient.moblinkId || (erpClient as any).id || (erpClient as any).id_cliente;
+  const enrichedProfile: UserProfile = {
+    ...erpClient,
+    ...createdProfile,
+    uid: createdProfile.uid,
+    name: createdProfile.name,
+    email: cleanEmail,
+    emailReal: cleanEmail,
+    cpf: cleanCpfValue,
+    isErpCustomer: true,
+    ...(moblinkId ? { moblinkId } : {}),
+  };
+
+  try {
+    const userRef = doc(db, 'users', createdProfile.uid);
+    await setDoc(
+      userRef,
+      {
+        isErpCustomer: true,
+        ...(moblinkId ? { moblinkId } : {}),
+        ...(erpClient.dataNascimento ? { dataNascimento: erpClient.dataNascimento } : {}),
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
+  } catch (enrichErr) {
+    console.warn('[cpfAuthService] Aviso ao salvar vínculo ERP em users/{uid}:', enrichErr);
+  }
+
+  return enrichedProfile;
 }

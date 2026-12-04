@@ -5,6 +5,8 @@
 
 import { cleanCpf, formatCpf, isValidCpf } from '../src/features/cpf-auth/cpfUtils';
 import { getFriendlyAuthErrorMessage } from '../src/features/cpf-auth/authErrors';
+import { withTimeout } from '../src/features/cpf-auth/cpfAuthService';
+import { maskClientName, normalizeDobString } from '../src/services/firstAccessAuthService';
 
 let passed = 0;
 let failed = 0;
@@ -66,6 +68,32 @@ async function runCpfAuthTests() {
   assert(
     getFriendlyAuthErrorMessage({ code: 'auth/too-many-requests' }).includes('Muitas tentativas'),
     'Mapeia auth/too-many-requests amigavelmente'
+  );
+
+  console.log('\n🧪 [SUITE CPF-AUTH 3] Primeiro Acesso Unificado (Timeout ERP, Máscara e DOB)');
+
+  const fastResult = await withTimeout(Promise.resolve('ok'), 200);
+  assert(fastResult === 'ok', 'withTimeout resolve promessa rápida antes do limite');
+
+  let timedOut = false;
+  try {
+    await withTimeout(new Promise((r) => setTimeout(() => r('late'), 200)), 30);
+  } catch (err: any) {
+    timedOut = err?.message === 'ERP_TIMEOUT';
+  }
+  assert(timedOut, 'withTimeout rejeita com ERP_TIMEOUT quando a consulta excede o limite');
+
+  assert(
+    normalizeDobString('15/05/1990') === '15/05/1990',
+    'normalizeDobString mantém DD/MM/AAAA padronizado'
+  );
+  assert(
+    normalizeDobString('1990-05-15T00:00:00Z') === '15/05/1990',
+    'normalizeDobString converte ISO YYYY-MM-DD para DD/MM/AAAA'
+  );
+  assert(
+    maskClientName('Wandeson Andrade').includes('***'),
+    'maskClientName mascara nome completo para privacidade'
   );
 
   console.log(`\n========================================`);

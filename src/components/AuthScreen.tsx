@@ -14,11 +14,12 @@ import {
   Sparkles, 
   CheckCircle2, 
   Loader2,
-  Mail 
+  Mail,
+  Calendar,
+  AlertCircle
 } from 'lucide-react';
 import { BrandLogo } from './BrandLogo';
 import { UserProfile } from '../types';
-import { FirstAccessModal } from './FirstAccessModal';
 import { emailLinkAuthService } from '../services/emailLinkAuthService';
 import { 
   checkCpfPreRegistration, 
@@ -36,6 +37,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ mode = 'customer' }) => 
     currentAdminUser, 
     loginWithCpf, 
     registerWithCpf, 
+    activateErpAccount,
     requestPasswordReset,
     loginWithGoogle, 
     logout, 
@@ -55,15 +57,17 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ mode = 'customer' }) => 
   const [showChoiceScreen, setShowChoiceScreen] = useState<boolean>(isUserCollaborator(activeUser));
 
   // --- CPF PROGRESSIVE AUTH STATES ---
-  const [step, setStep] = useState<'cpf' | 'password' | 'register' | 'forgot_password'>('cpf');
+  const [step, setStep] = useState<'cpf' | 'password' | 'register' | 'first_access' | 'forgot_password'>('cpf');
   const [cpf, setCpf] = useState('');
   const [senha, setSenha] = useState('');
   const [name, setName] = useState('');
   const [emailReal, setEmailReal] = useState('');
   const [telefone, setTelefone] = useState('');
+  const [dob, setDob] = useState('');
+  const [maskedErpName, setMaskedErpName] = useState('');
+  const [erpUnavailable, setErpUnavailable] = useState(false);
   const [isPreRegistered, setIsPreRegistered] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
-  const [isFirstAccessOpen, setIsFirstAccessOpen] = useState(false);
   const [identifiedUserName, setIdentifiedUserName] = useState('');
 
   const [errorMessage, setErrorMessage] = useState('');
@@ -86,6 +90,14 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ mode = 'customer' }) => 
     if (digits.length <= 2) return digits;
     if (digits.length <= 7) return `(${digits.slice(0, 2)}) ${digits.slice(2)}`;
     return `(${digits.slice(0, 2)}) ${digits.slice(2, 7)}-${digits.slice(7)}`;
+  };
+
+  // Formatação em tempo real da Data de Nascimento (DD/MM/AAAA)
+  const formatDOB = (val: string): string => {
+    const digits = val.replace(/\D/g, '').slice(0, 8);
+    if (digits.length <= 2) return digits;
+    if (digits.length <= 4) return `${digits.slice(0, 2)}/${digits.slice(2)}`;
+    return `${digits.slice(0, 2)}/${digits.slice(2, 4)}/${digits.slice(4)}`;
   };
 
   const processPostAuth = (user: UserProfile | null) => {
@@ -121,11 +133,12 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ mode = 'customer' }) => 
     }
   }, []);
 
-  // 1. Etapa de Verificação do CPF
-  const handleCheckCpf = async (e: React.FormEvent) => {
-    e.preventDefault();
+  // 1. Etapa de Verificação Unificada do CPF
+  const handleCheckCpf = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
     setErrorMessage('');
     setSuccessMessage('');
+    setErpUnavailable(false);
 
     const cpfLimpo = cpf.replace(/\D/g, '');
     if (!isValidCpf(cpfLimpo)) {
@@ -142,12 +155,28 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ mode = 'customer' }) => 
         setIdentifiedUserName(checkResult.name || '');
         setStep('password');
       } else if (checkResult.status === 'pre_registered_pending') {
-        // Cliente pré-cadastrado da loja física -> Pré-preenche o nome e pede e-mail real e senha
+        // Cliente pré-cadastrado no Firestore -> Pré-preenche o nome e pede e-mail real e senha
         setIdentifiedUserName(checkResult.name || '');
         setName(checkResult.name || '');
         setIsPreRegistered(true);
         setStep('register');
         setSuccessMessage('Cliente pré-cadastrado identificado! Confirme seu e-mail e crie sua senha.');
+      } else if (checkResult.status === 'erp_first_access') {
+        if (checkResult.locked) {
+          setErrorMessage(
+            checkResult.message || 'Por segurança, o acesso para este CPF está temporariamente suspenso.'
+          );
+          return;
+        }
+        // Cliente da loja física (MobLink ERP) -> Confirma data de nascimento + e-mail real + senha
+        setMaskedErpName(checkResult.maskedName || 'Cliente Evidência');
+        setDob('');
+        setEmailReal('');
+        setSenha('');
+        setStep('first_access');
+      } else if (checkResult.erpUnavailable) {
+        // ERP lento ou fora do ar -> Oferece tentar novamente ou seguir como novo cliente
+        setErpUnavailable(true);
       } else {
         // Novo cliente do site -> Cadastra nome, e-mail e senha
         setIsPreRegistered(false);
@@ -157,6 +186,45 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ mode = 'customer' }) => 
     } catch (error: any) {
       console.error("Erro ao verificar CPF:", error);
       setErrorMessage(error.message || 'Erro ao consultar o CPF informado. Tente novamente.');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  // 1b. Etapa de Primeiro Acesso (Cliente da Loja Física - MobLink ERP)
+  const handleFirstAccessSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMessage('');
+    setSuccessMessage('');
+
+    const cpfLimpo = cpf.replace(/\D/g, '');
+    const dobLimpo = dob.replace(/\D/g, '');
+    if (dobLimpo.length !== 8) {
+      setErrorMessage('Digite uma Data de Nascimento válida no formato DD/MM/AAAA.');
+      return;
+    }
+    if (!emailReal || !emailReal.includes('@')) {
+      setErrorMessage('Por favor, informe um e-mail real válido.');
+      return;
+    }
+    if (!senha || senha.length < 6) {
+      setErrorMessage('Crie uma senha com no mínimo 6 caracteres.');
+      return;
+    }
+
+    try {
+      setIsLoading(true);
+      const activatedUser = await activateErpAccount({
+        cpf: cpfLimpo,
+        dob,
+        email: emailReal,
+        password: senha,
+        phone: telefone,
+      });
+      processPostAuth(activatedUser);
+    } catch (error: any) {
+      console.error("Erro ao ativar primeiro acesso:", error);
+      setErrorMessage(error.message || 'Não foi possível ativar sua conta. Verifique os dados informados.');
     } finally {
       setIsLoading(false);
     }
@@ -418,12 +486,14 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ mode = 'customer' }) => 
               {step === 'cpf' && 'Acesse ou Crie sua Conta'}
               {step === 'password' && `Olá, ${identifiedUserName || 'Cliente'}!`}
               {step === 'register' && (isPreRegistered ? 'Finalizar Cadastro' : 'Criar Nova Conta')}
+              {step === 'first_access' && 'Ativar Primeiro Acesso'}
               {step === 'forgot_password' && 'Recuperar Senha'}
             </h2>
             <p className={`text-xs sm:text-sm max-w-xs mx-auto leading-relaxed font-medium ${isDark ? 'text-slate-400' : 'text-[#52708F]'}`}>
               {step === 'cpf' && 'Digite seu CPF para continuar. Nós identificamos seu cadastro automaticamente.'}
               {step === 'password' && 'Digite sua senha para acessar sua conta:'}
               {step === 'register' && (isPreRegistered ? 'Identificamos seu cadastro na loja física! Confirme seu e-mail e crie sua senha.' : 'Preencha seus dados para criar sua conta no site:')}
+              {step === 'first_access' && 'Localizamos seu cadastro da loja física! Confirme sua data de nascimento, informe seu e-mail e crie sua senha:'}
               {step === 'forgot_password' && 'Digite seu CPF para receber as instruções de redefinição de senha no seu e-mail:'}
             </p>
           </div>
@@ -480,6 +550,170 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ mode = 'customer' }) => 
               }`}
             >
               {isLoading ? 'Consultando CPF...' : 'Continuar'}
+            </button>
+
+            {erpUnavailable && (
+              <div className={`p-4 rounded-2xl border space-y-3 text-xs animate-fade-in ${
+                isDark
+                  ? 'bg-amber-500/10 border-amber-500/30 text-amber-200'
+                  : 'bg-amber-50 border-amber-200 text-amber-900'
+              }`}>
+                <div className="flex items-start gap-2.5">
+                  <AlertCircle className="h-4 w-4 shrink-0 text-amber-500 mt-0.5" />
+                  <p className="leading-relaxed font-medium">
+                    Não foi possível verificar se você já possui cadastro na loja física no momento. O que deseja fazer?
+                  </p>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    disabled={isLoading}
+                    onClick={() => handleCheckCpf()}
+                    className={`py-2.5 px-3 rounded-xl font-bold text-xs transition-all cursor-pointer ${
+                      isDark
+                        ? 'bg-amber-400 text-slate-950 hover:bg-amber-300'
+                        : 'bg-amber-600 text-white hover:bg-amber-700'
+                    }`}
+                  >
+                    Tentar novamente
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setErpUnavailable(false);
+                      setIsPreRegistered(false);
+                      setName('');
+                      setStep('register');
+                    }}
+                    className={`py-2.5 px-3 rounded-xl font-bold text-xs border transition-all cursor-pointer ${
+                      isDark
+                        ? 'border-amber-400/40 text-amber-200 hover:bg-amber-500/10'
+                        : 'border-amber-300 bg-white text-amber-900 hover:bg-amber-100/60'
+                    }`}
+                  >
+                    Seguir como novo cliente
+                  </button>
+                </div>
+              </div>
+            )}
+          </form>
+        )}
+
+        {/* PASSO 1B: CLIENTE DA LOJA FÍSICA (PRIMEIRO ACESSO UNIFICADO) */}
+        {step === 'first_access' && (
+          <form onSubmit={handleFirstAccessSubmit} className="space-y-4 animate-fade-in">
+            <div className="p-3 rounded-2xl bg-slate-100 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 flex items-center justify-between text-xs">
+              <span className="font-mono font-bold text-slate-700 dark:text-slate-300">CPF: {formatCPF(cpf)}</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setStep('cpf');
+                  setDob('');
+                  setEmailReal('');
+                  setSenha('');
+                  setTelefone('');
+                  setErrorMessage('');
+                }}
+                className="text-amber-500 font-bold hover:underline cursor-pointer"
+              >
+                Trocar
+              </button>
+            </div>
+
+            <div className="p-3.5 rounded-2xl bg-[#0071E3]/10 border border-[#0071E3]/25 text-[#003B73] dark:text-blue-200 text-xs flex items-center gap-2.5">
+              <Sparkles className="h-4 w-4 shrink-0 text-[#0071E3] dark:text-blue-400" />
+              <span>
+                <strong>Cliente da Loja Física:</strong> Olá, <span className="font-bold">{maskedErpName}</span>! Confirme sua data de nascimento e informe seu e-mail para ativar sua conta online.
+              </span>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className={`block text-xs font-bold ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
+                Data de Nascimento <span className="text-amber-500">*</span>
+              </label>
+              <div className="relative">
+                <Calendar className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+                <input
+                  type="text"
+                  required
+                  autoFocus
+                  maxLength={10}
+                  inputMode="numeric"
+                  placeholder="DD/MM/AAAA"
+                  value={dob}
+                  onChange={(e) => setDob(formatDOB(e.target.value))}
+                  className={`w-full pl-10 pr-4 py-3 rounded-2xl border text-xs font-semibold transition-all outline-none font-mono ${
+                    isDark
+                      ? 'bg-slate-950/80 border-slate-700 text-white focus:border-amber-400'
+                      : 'bg-slate-50 border-slate-200 text-slate-900 focus:border-slate-400'
+                  }`}
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className={`block text-xs font-bold ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
+                E-mail Real <span className="text-amber-500">*</span>
+              </label>
+              <div className="relative">
+                <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+                <input
+                  type="email"
+                  required
+                  placeholder="seu@email.com"
+                  value={emailReal}
+                  onChange={(e) => setEmailReal(e.target.value)}
+                  className={`w-full pl-10 pr-4 py-3 rounded-2xl border text-xs font-semibold transition-all outline-none ${
+                    isDark
+                      ? 'bg-slate-950/80 border-slate-700 text-white focus:border-amber-400'
+                      : 'bg-slate-50 border-slate-200 text-slate-900 focus:border-slate-400'
+                  }`}
+                />
+              </div>
+              <p className="text-[11px] text-slate-400">
+                Usado para confirmação de pedidos e recuperação de senha.
+              </p>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className={`block text-xs font-bold ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
+                Crie sua Senha de Acesso <span className="text-amber-500">*</span>
+              </label>
+              <div className="relative">
+                <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  required
+                  minLength={6}
+                  placeholder="Mínimo 6 caracteres"
+                  value={senha}
+                  onChange={(e) => setSenha(e.target.value)}
+                  className={`w-full pl-10 pr-10 py-3 rounded-2xl border text-xs font-semibold transition-all outline-none ${
+                    isDark
+                      ? 'bg-slate-950/80 border-slate-700 text-white focus:border-amber-400'
+                      : 'bg-slate-50 border-slate-200 text-slate-900 focus:border-slate-400'
+                  }`}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword(!showPassword)}
+                  className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200 cursor-pointer"
+                >
+                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={isLoading}
+              className={`w-full py-3.5 px-6 rounded-2xl font-black text-xs uppercase tracking-wider transition-all shadow-md cursor-pointer disabled:opacity-50 active:scale-[0.98] ${
+                isDark
+                  ? 'bg-amber-400 text-slate-950 hover:bg-amber-300 shadow-amber-400/10'
+                  : 'bg-slate-900 text-white hover:bg-slate-800 shadow-slate-900/20'
+              }`}
+            >
+              {isLoading ? 'Ativando Conta...' : 'Confirmar e Ativar Conta'}
             </button>
           </form>
         )}
@@ -792,18 +1026,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ mode = 'customer' }) => 
           <span>Acesso Rápido com Google</span>
         </button>
 
-        {/* BOTÃO PRIMEIRO ACESSO DA LOJA FÍSICA (MOBLINK ERP) */}
-        <div className="pt-1">
-          <button
-            type="button"
-            onClick={() => setIsFirstAccessOpen(true)}
-            className="w-full py-3 px-4 bg-[#0071E3]/10 hover:bg-[#0071E3]/20 text-[#0071E3] dark:text-blue-400 font-extrabold rounded-2xl text-xs border border-[#0071E3]/20 transition-all flex items-center justify-center gap-2 cursor-pointer shadow-xs active:scale-95"
-          >
-            <Sparkles className="h-4 w-4 text-[#0071E3] shrink-0" />
-            <span>Já compra na loja física? Ativar Primeiro Acesso</span>
-          </button>
-        </div>
-
         {/* Security & Support Info Footer */}
         <div className="pt-3 border-t border-slate-800/40 space-y-1.5 text-center text-xs">
           <p className={isDark ? 'text-slate-400' : 'text-slate-500'}>
@@ -822,17 +1044,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ mode = 'customer' }) => 
         </div>
 
       </div>
-
-      {/* MODAL PRIMEIRO ACESSO INTELIGENTE POR CPF */}
-      <FirstAccessModal
-        isOpen={isFirstAccessOpen}
-        onClose={() => setIsFirstAccessOpen(false)}
-        onSuccess={(user) => {
-          processPostAuth(user);
-        }}
-        initialCpf={cpf}
-        isDark={isDark}
-      />
     </div>
   );
 };

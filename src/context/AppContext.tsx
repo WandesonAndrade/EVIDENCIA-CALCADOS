@@ -12,7 +12,7 @@ import { collection, onSnapshot, doc, setDoc, getDoc, query, where, deleteDoc, w
 import { signInWithPopup, GoogleAuthProvider } from 'firebase/auth';
 import { evidenciaAuthService } from '../lib/evidenciaAuth';
 import { firebaseAuthService } from '../services/firebaseAuthService';
-import { loginWithCpfAndEmail, registerClient, requestPasswordResetByCpf, isFictitiousEmail } from '../features/cpf-auth';
+import { loginWithCpfAndEmail, registerClient, activateErpClient, requestPasswordResetByCpf, isFictitiousEmail, ActivateErpClientInput } from '../features/cpf-auth';
 import { userDataService } from '../services/userDataService';
 import { orderService } from '../services/orderService';
 import { getProdutosMoblink, extractPrecoTabelaMoblink, extractPrecoVistaMoblink, extractPrecoCartaoMoblink, parseValor, extractSaldoLojaMoblink, sanitizeProductForFirestore, cleanUndefinedFields, filterProductsRequiringSync, hasProductChanged, extractClassificacaoCategoria, isIgnoredClassification } from '../services/moblinkProductsService';
@@ -60,6 +60,7 @@ interface AppContextProps {
   loginUser: (email: string) => Promise<UserProfile | null>;
   loginWithCpf: (cpf: string, senha: string) => Promise<UserProfile>;
   registerWithCpf: (cpf: string, senha: string, name: string, telefone?: string, emailReal?: string) => Promise<UserProfile>;
+  activateErpAccount: (input: ActivateErpClientInput) => Promise<UserProfile>;
   requestPasswordReset: (cpf: string) => Promise<{ success: boolean; message: string; maskedEmail?: string }>;
   needsEmailMigration: boolean;
   setNeedsEmailMigration: (needs: boolean) => void;
@@ -2083,6 +2084,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return profile;
   };
 
+  const activateErpAccount = async (input: ActivateErpClientInput): Promise<UserProfile> => {
+    const profile = await activateErpClient(input);
+    setCurrentUser(profile);
+    localStorage.setItem('evidencia_user', JSON.stringify(profile));
+    return profile;
+  };
+
   const requestPasswordReset = async (cpf: string): Promise<{ success: boolean; message: string; maskedEmail?: string }> => {
     return await requestPasswordResetByCpf(cpf);
   };
@@ -3273,6 +3281,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         loginUser,
         loginWithCpf,
         registerWithCpf,
+        activateErpAccount,
         requestPasswordReset,
         needsEmailMigration,
         setNeedsEmailMigration,

@@ -1,7 +1,16 @@
 export type CpfCheckStatus = 
   | 'pre_registered_pending'
   | 'already_registered'
+  | 'erp_first_access'
   | 'not_pre_registered';
+
+export interface ActivateErpClientInput {
+  cpf: string;
+  dob: string;
+  email: string;
+  password: string;
+  phone?: string;
+}
 
 export interface PreRegisteredClient {
   name: string;
@@ -25,6 +34,9 @@ export interface UserAuthDoc {
 export interface CpfCheckResult {
   status: CpfCheckStatus;
   name?: string;
+  maskedName?: string;
+  erpUnavailable?: boolean;
+  locked?: boolean;
   message?: string;
 }
 

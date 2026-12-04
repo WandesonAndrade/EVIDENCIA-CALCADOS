@@ -95,20 +95,16 @@ export const firstAccessAuthService = {
   },
 
   /**
-   * Passo 2 & 3: Valida a Data de Nascimento contra o MobLink ERP e cria a conta com a senha no Firebase Auth
+   * Valida a Data de Nascimento contra o MobLink ERP e retorna o perfil ERP validado
+   * (sem criar conta sintética — permite ativação direta com e-mail real).
    */
-  async validateDobAndCreateAccount(
+  async validateDobOnly(
     cpfInput: string,
     inputDob: string,
-    newPassword: string,
   ): Promise<UserProfile> {
     const cleanCpf = cpfInput.replace(/\D/g, "");
     if (!cleanCpf || cleanCpf.length !== 11) {
       throw new Error("CPF inválido.");
-    }
-
-    if (!newPassword || newPassword.length < 6) {
-      throw new Error("A senha de acesso deve conter no mínimo 6 caracteres.");
     }
 
     // Verifica bloqueio temporário por tentativas incorretas
@@ -151,6 +147,23 @@ export const firstAccessAuthService = {
 
     // Sucesso na validação! Limpa o histórico de falhas
     failedAttemptsMap.delete(cleanCpf);
+    return erpClient;
+  },
+
+  /**
+   * Passo 2 & 3: Valida a Data de Nascimento contra o MobLink ERP e cria a conta com a senha no Firebase Auth
+   */
+  async validateDobAndCreateAccount(
+    cpfInput: string,
+    inputDob: string,
+    newPassword: string,
+  ): Promise<UserProfile> {
+    const cleanCpf = cpfInput.replace(/\D/g, "");
+    if (!newPassword || newPassword.length < 6) {
+      throw new Error("A senha de acesso deve conter no mínimo 6 caracteres.");
+    }
+
+    const erpClient = await this.validateDobOnly(cleanCpf, inputDob);
 
     // Cria a conta no Firebase Auth e vincula ao perfil do MobLink ERP
     const createdUser = await firebaseAuthService.cadastrarComCpf(
