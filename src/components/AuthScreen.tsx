@@ -60,6 +60,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ mode = 'customer' }) => 
   const [step, setStep] = useState<'cpf' | 'password' | 'register' | 'first_access' | 'forgot_password'>('cpf');
   const [cpf, setCpf] = useState('');
   const [senha, setSenha] = useState('');
+  const [confirmarSenha, setConfirmarSenha] = useState('');
   const [name, setName] = useState('');
   const [emailReal, setEmailReal] = useState('');
   const [telefone, setTelefone] = useState('');
@@ -173,6 +174,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ mode = 'customer' }) => 
         setDob('');
         setEmailReal('');
         setSenha('');
+        setConfirmarSenha('');
         setStep('first_access');
       } else if (checkResult.erpUnavailable) {
         // ERP lento ou fora do ar -> Oferece tentar novamente ou seguir como novo cliente
@@ -209,6 +211,10 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ mode = 'customer' }) => 
     }
     if (!senha || senha.length < 6) {
       setErrorMessage('Crie uma senha com no mínimo 6 caracteres.');
+      return;
+    }
+    if (senha !== confirmarSenha) {
+      setErrorMessage('As senhas digitadas não coincidem.');
       return;
     }
 
@@ -273,6 +279,11 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ mode = 'customer' }) => 
 
     if (!senha || senha.length < 6) {
       setErrorMessage('Crie uma senha com no mínimo 6 caracteres.');
+      return;
+    }
+
+    if (senha !== confirmarSenha) {
+      setErrorMessage('As senhas digitadas não coincidem.');
       return;
     }
 
@@ -611,6 +622,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ mode = 'customer' }) => 
                   setDob('');
                   setEmailReal('');
                   setSenha('');
+                  setConfirmarSenha('');
                   setTelefone('');
                   setErrorMessage('');
                 }}
@@ -653,7 +665,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ mode = 'customer' }) => 
 
             <div className="space-y-1.5">
               <label className={`block text-xs font-bold ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
-                E-mail Real <span className="text-amber-500">*</span>
+                E-mail <span className="text-amber-500">*</span>
               </label>
               <div className="relative">
                 <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
@@ -701,6 +713,28 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ mode = 'customer' }) => 
                 >
                   {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                 </button>
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className={`block text-xs font-bold ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
+                Confirmar Senha <span className="text-amber-500">*</span>
+              </label>
+              <div className="relative">
+                <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  required
+                  minLength={6}
+                  placeholder="Digite a senha novamente"
+                  value={confirmarSenha}
+                  onChange={(e) => setConfirmarSenha(e.target.value)}
+                  className={`w-full pl-10 pr-10 py-3 rounded-2xl border text-xs font-semibold transition-all outline-none ${
+                    isDark
+                      ? 'bg-slate-950/80 border-slate-700 text-white focus:border-amber-400'
+                      : 'bg-slate-50 border-slate-200 text-slate-900 focus:border-slate-400'
+                  }`}
+                />
               </div>
             </div>
 
@@ -807,6 +841,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ mode = 'customer' }) => 
                   setEmailReal('');
                   setTelefone('');
                   setSenha('');
+                  setConfirmarSenha('');
                   setIsPreRegistered(false);
                   setErrorMessage('');
                 }}
@@ -852,7 +887,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ mode = 'customer' }) => 
 
             <div className="space-y-1.5">
               <label className={`block text-xs font-bold ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
-                E-mail Real <span className="text-amber-500">*</span>
+                E-mail <span className="text-amber-500">*</span>
               </label>
               <div className="relative">
                 <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
@@ -922,6 +957,28 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ mode = 'customer' }) => 
                 >
                   {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                 </button>
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className={`block text-xs font-bold ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
+                Confirmar Senha <span className="text-amber-500">*</span>
+              </label>
+              <div className="relative">
+                <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  required
+                  minLength={6}
+                  placeholder="Digite a senha novamente"
+                  value={confirmarSenha}
+                  onChange={(e) => setConfirmarSenha(e.target.value)}
+                  className={`w-full pl-10 pr-10 py-3 rounded-2xl border text-xs font-semibold transition-all outline-none ${
+                    isDark 
+                      ? 'bg-slate-950/80 border-slate-700 text-white focus:border-amber-400' 
+                      : 'bg-slate-50 border-slate-200 text-slate-900 focus:border-slate-400'
+                  }`}
+                />
               </div>
             </div>
 
