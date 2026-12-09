@@ -9,6 +9,7 @@ import {
   mergeErpSyncWithExistingDbProduct,
   hasProductChanged,
 } from '../src/services/moblinkProductsService';
+import { isSaldaoProduct, DEFAULT_SALDAO_CONFIG } from '../src/services/saldaoService';
 import { PricingConfig } from '../src/types';
 
 let passed = 0;
@@ -117,6 +118,30 @@ async function runPricingTests() {
       { preco_venda: 199.9, saldo_loja: 5 } as any
     ),
     'hasProductChanged detecta alteração real no preço de Tabela do ERP'
+  );
+
+  console.log('\n🧪 [SUITE PRICING 4] Exclusão de Kits e Combos do Saldão');
+
+  assert(
+    !isSaldaoProduct(
+      { id: 'KIT-1', name: 'Kit Mochila', category: 'Kits & Combos', isKit: true, visible: true, stock: 1, price: 299 } as any,
+      DEFAULT_SALDAO_CONFIG
+    ),
+    'isSaldaoProduct exclui produto com isKit: true'
+  );
+  assert(
+    !isSaldaoProduct(
+      { id: 'MOB-999', name: 'Emilly Vick', category: 'Kits & Combos', visible: true, stock: 1, price: 299 } as any,
+      DEFAULT_SALDAO_CONFIG
+    ),
+    'isSaldaoProduct exclui produto da categoria Kits & Combos'
+  );
+  assert(
+    isSaldaoProduct(
+      { id: 'MOB-100', name: 'Sandália Moleca', category: 'Calçados', visible: true, stock: 1, price: 119.9 } as any,
+      DEFAULT_SALDAO_CONFIG
+    ),
+    'isSaldaoProduct mantém calçado com estoque baixo elegível ao Saldão'
   );
 
   console.log(`\n========================================`);

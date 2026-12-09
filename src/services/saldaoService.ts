@@ -77,6 +77,20 @@ export function isSaldaoProduct(product: Product, config: SaldaoConfig): boolean
   if (!config || !config.enabled) return false;
   if (!product || !product.visible) return false;
 
+  // Kits & Combos não participam do Saldão de Calçados
+  const categoryUpper = String(product.category || product.nome_grupo || '').toUpperCase();
+  const classCode = String((product as any).classificacao || '').toUpperCase();
+  if (
+    product.isKit ||
+    Boolean((product as any).kitId) ||
+    String(product.id || '').toUpperCase().startsWith('KIT-') ||
+    classCode.startsWith('KIT') ||
+    categoryUpper.includes('KIT') ||
+    categoryUpper.includes('COMBO')
+  ) {
+    return false;
+  }
+
   // Deve ser um calçado (não bolsa, cinto, viagem, confecção, etc.)
   if (isNonFootwearProduct(product)) return false;
 
