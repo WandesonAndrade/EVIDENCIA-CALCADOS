@@ -1,12 +1,10 @@
 import React from 'react';
 import { useApp } from '../context/AppContext';
-import { 
-  Truck, 
-  ShieldCheck, 
-  CreditCard, 
-  RefreshCw, 
-  ArrowRight, 
-  Tag 
+import {
+  Truck,
+  ShieldCheck,
+  CreditCard,
+  ShoppingCart,
 } from 'lucide-react';
 
 interface SaldaoBannerProps {
@@ -17,351 +15,293 @@ interface SaldaoBannerProps {
 
 export const SaldaoBanner: React.FC<SaldaoBannerProps> = ({
   discountPercent = 20,
-  bannerText,
-  onViewAll
+  onViewAll,
 }) => {
   const { saldaoConfig, storeThemeTokens } = useApp();
-  const saldaoTokens = storeThemeTokens.saldao;
   const isOutubroRosa = storeThemeTokens.isOutubroRosa;
-  const saldaoTitle = saldaoConfig?.tagLabel ? `${saldaoConfig.tagLabel} de Calçados` : 'Saldão de Calçados';
 
-  // Formata o subtítulo para manter conciso e elegante na vitrine, removendo quaisquer emojis
-  const cleanSubtitle = bannerText 
-    ? bannerText.replace(/[\u{1F300}-\u{1F9FF}\u{2600}-\u{26FF}\u{2700}-\u{27BF}]/gu, '').trim()
-    : 'Saldão de calçados – últimas unidades com desconto exclusivo!';
+  const customLabel = saldaoConfig?.tagLabel?.trim();
+  const firstLine = customLabel && customLabel.toUpperCase() !== 'SALDÃO'
+    ? `${customLabel} de`
+    : 'Saldão de';
 
   return (
-    <div 
+    <div
       id="saldao-destaque-banner"
-      className={`relative overflow-hidden rounded-2xl sm:rounded-3xl lg:rounded-[28px] border text-white select-none group transition-all duration-300 ${
-        `${saldaoTokens.cardBorder} ${saldaoTokens.cardBg} ${saldaoTokens.cardShadow}`
-      }`}
-      style={{
-        background: saldaoTokens.cardGradient
+      onClick={onViewAll}
+      role="button"
+      tabIndex={0}
+      onKeyDown={(e) => {
+        if ((e.key === 'Enter' || e.key === ' ') && onViewAll) {
+          e.preventDefault();
+          onViewAll();
+        }
       }}
+      className={`relative overflow-hidden rounded-2xl sm:rounded-3xl lg:rounded-[28px] border text-white select-none group cursor-pointer transition-all duration-300 shadow-2xl ${
+        isOutubroRosa
+          ? 'border-pink-400/40 bg-[#1A0612] shadow-pink-950/50'
+          : 'border-amber-500/35 bg-[#09080A] shadow-black/50'
+      }`}
     >
-      {/* 1. Efeito de Iluminação de Fundo: Halo Solar / Spotlight Âmbar & Laranja Radiante */}
-      <div 
-        className="absolute right-[12%] sm:right-[16%] lg:right-[18%] top-1/2 -translate-y-1/2 w-[260px] sm:w-[380px] lg:w-[480px] h-[220px] sm:h-[300px] lg:h-[360px] rounded-full pointer-events-none"
+      {/* 1. Foto de Estúdio do Pódio com Produtos (Direita) */}
+      <img
+        src="/saldao-showcase.jpg"
+        alt="Saldão de Calçados e Acessórios"
+        loading="eager"
+        className="absolute inset-0 w-full h-full object-cover object-[78%_center] sm:object-[72%_center] lg:object-right transition-transform duration-700 group-hover:scale-[1.03] pointer-events-none"
+      />
+
+      {/* 2. Máscara de Contraste Esquerda -> Direita para Tipografia Nítida */}
+      <div
+        className="absolute inset-0 pointer-events-none"
         style={{
-          background: `radial-gradient(circle, rgba(255, 115, 0, 0.95) 0%, rgba(255, 145, 0, 0.70) 28%, rgba(255, 95, 0, 0.20) 54%, ${isOutubroRosa ? 'rgba(91, 8, 54, 0)' : 'rgba(2, 27, 77, 0)'} 72%)`,
-          filter: 'blur(16px)',
-          opacity: 0.95
+          background: isOutubroRosa
+            ? 'linear-gradient(90deg, rgba(26,6,18,0.97) 0%, rgba(26,6,18,0.92) 42%, rgba(26,6,18,0.45) 68%, rgba(26,6,18,0.12) 100%)'
+            : 'linear-gradient(90deg, rgba(8,7,9,0.97) 0%, rgba(10,8,10,0.92) 44%, rgba(12,9,8,0.42) 68%, rgba(10,8,8,0.08) 100%)',
         }}
       />
 
-      {/* Brilho Solar Suave de Profundidade */}
-      <div 
-        className="absolute right-[15%] lg:right-[20%] top-1/2 -translate-y-1/2 w-[180px] lg:w-[260px] h-[180px] lg:h-[260px] rounded-full bg-gradient-to-tr from-orange-500 via-amber-400 to-yellow-300 blur-2xl opacity-60 pointer-events-none" 
+      {/* Degradê inferior suave para destacar a barra de confiança */}
+      <div
+        className="absolute inset-x-0 bottom-0 h-28 pointer-events-none"
+        style={{
+          background: 'linear-gradient(180deg, rgba(0,0,0,0) 0%, rgba(7,6,8,0.86) 100%)',
+        }}
       />
 
-      {/* Grid de Linhas Sutis & Partículas Decorativas no Fundo */}
-      <div className="absolute inset-0 bg-[radial-gradient(#ffffff_1px,transparent_1px)] [background-size:24px_24px] opacity-[0.03] pointer-events-none" />
+      {/* 3. Acentos Diagonais Luminosos (Canto Superior Esquerdo e Inferior Direito) */}
+      <div
+        className="absolute -top-10 -left-10 w-44 h-28 -rotate-[24deg] pointer-events-none opacity-90"
+        style={{
+          background: isOutubroRosa
+            ? 'linear-gradient(135deg, #EC4899 0%, #DB2777 55%, transparent 100%)'
+            : 'linear-gradient(135deg, #FF9900 0%, #FF5500 55%, transparent 100%)',
+          filter: 'blur(2px)',
+        }}
+      />
+      <div
+        className="absolute -bottom-10 -right-8 w-52 h-28 -rotate-[24deg] pointer-events-none opacity-85"
+        style={{
+          background: isOutubroRosa
+            ? 'linear-gradient(135deg, transparent 0%, #EC4899 50%, #F472B6 100%)'
+            : 'linear-gradient(135deg, transparent 0%, #FF6B00 45%, #FFB300 100%)',
+          filter: 'blur(2px)',
+        }}
+      />
 
-      {/* 2. Traços de Energia / Acentos Dinâmicos em Laranja (Sparks) */}
-      <div className="absolute top-5 right-[34%] hidden xl:block pointer-events-none">
-        <svg width="40" height="28" viewBox="0 0 45 35" fill="none">
-          <line x1="8" y1="28" x2="22" y2="8" stroke="#FF8A00" strokeWidth="3.2" strokeLinecap="round" />
-          <line x1="26" y1="32" x2="42" y2="18" stroke="#FF8A00" strokeWidth="3.2" strokeLinecap="round" />
-        </svg>
-      </div>
+      {/* Brilho quente sutil atrás do selo de desconto */}
+      <div
+        className="absolute left-[28%] sm:left-[34%] top-1/2 -translate-y-1/2 w-56 h-56 rounded-full pointer-events-none opacity-45 blur-3xl"
+        style={{
+          background: isOutubroRosa
+            ? 'radial-gradient(circle, rgba(236,72,153,0.75) 0%, transparent 70%)'
+            : 'radial-gradient(circle, rgba(255,140,0,0.75) 0%, transparent 70%)',
+        }}
+      />
 
-      <div className="absolute top-7 right-8 hidden lg:block pointer-events-none">
-        <svg width="30" height="32" viewBox="0 0 35 40" fill="none">
-          <line x1="6" y1="12" x2="16" y2="4" stroke="#FF8A00" strokeWidth="3.2" strokeLinecap="round" />
-          <line x1="14" y1="26" x2="28" y2="36" stroke="#FF8A00" strokeWidth="3.2" strokeLinecap="round" />
-        </svg>
-      </div>
-
-      {/* 3. Conteúdo Principal - Layout Compacto e Panorâmico */}
-      <div className="relative z-10 px-5 sm:px-7 lg:px-8 xl:px-10 py-4 sm:py-5 flex flex-col justify-between">
-        
-        {/* Bloco Superior: Informações & Palco com Ilustração 3D */}
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 lg:gap-5 xl:gap-8">
-          
-          {/* Lado Esquerdo: Textos, Título e Badges */}
-          <div className="space-y-2 sm:space-y-2.5 z-20 shrink-0">
-            
-            {/* Badge de Destaque com Gradiente Quente */}
-            <div className="inline-flex items-center">
-              <span className="inline-flex items-center px-3 py-1 rounded-full bg-gradient-to-r from-[#FF4500] via-[#FF6000] to-[#FFA000] text-white text-[9px] sm:text-[10px] font-black uppercase tracking-wider shadow-md shadow-orange-600/30 border border-white/20">
-                <span>ÚLTIMAS UNIDADES EM ESTOQUE</span>
+      {/* 4. Conteúdo Principal */}
+      <div className="relative z-10 px-4 sm:px-7 lg:px-9 pt-4 sm:pt-5 lg:pt-6 pb-3.5 sm:pb-4 flex flex-col justify-between gap-4 sm:gap-5">
+        {/* Linha Superior: Pill ENVIO EXPRESSO (esq) + Botão CTA Branco (dir) */}
+        <div className="flex items-start justify-between gap-3">
+          {/* Pill ENVIO EXPRESSO */}
+          <div
+            className={`inline-flex items-center gap-2 px-3.5 sm:px-4 py-1.5 rounded-full shadow-lg border border-white/25 ${
+              isOutubroRosa
+                ? 'bg-gradient-to-r from-[#DB2777] via-[#EC4899] to-[#F472B6] shadow-pink-600/30'
+                : 'bg-gradient-to-r from-[#FF6200] via-[#FF8400] to-[#FFAE00] shadow-orange-600/35'
+            }`}
+          >
+            <span className="flex items-center gap-0.5 text-white">
+              <span className="flex flex-col gap-[2px] mr-0.5 opacity-90">
+                <span className="w-2.5 h-[1.5px] bg-white rounded-full" />
+                <span className="w-1.5 h-[1.5px] bg-white rounded-full self-end" />
+                <span className="w-2 h-[1.5px] bg-white rounded-full" />
               </span>
-            </div>
-
-            {/* Título Principal Bicolor com -% OFF */}
-            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2.5">
-              <h2 className="text-lg sm:text-2xl md:text-3xl lg:text-[30px] xl:text-[34px] font-black tracking-tight text-white leading-tight capitalize">
-                {saldaoTitle}
-              </h2>
-              <span className={`text-lg sm:text-2xl md:text-3xl lg:text-[30px] xl:text-[34px] font-black ${saldaoTokens.discountText} tracking-tight leading-tight shrink-0`}>
-                -{discountPercent}% OFF
-              </span>
-            </div>
-
-            {/* Subtítulo / Chamada Comercial */}
-            <div className={`flex items-center space-x-2 ${saldaoTokens.subtitleText} text-xs sm:text-sm font-medium`}>
-              <Tag className={`w-3.5 h-3.5 ${saldaoTokens.tagIconColor} shrink-0`} />
-              <p className="truncate max-w-xs sm:max-w-md lg:max-w-sm xl:max-w-md">
-                {cleanSubtitle}
-              </p>
-            </div>
+              <ShoppingCart className="w-3.5 h-3.5 sm:w-4 sm:h-4 stroke-[2.5]" />
+            </span>
+            <span className="text-[10px] sm:text-xs font-black italic uppercase tracking-wider text-white">
+              ENVIO EXPRESSO
+            </span>
           </div>
 
-          {/* Centro: Palco Ilustrado com Pódio 3D, Sacolas e Tênis (100% CÓDIGO VETORIAL COM LARGURA FLEXÍVEL) */}
-          <div className="hidden lg:flex items-center justify-center relative flex-1 min-w-0 max-w-[260px] xl:max-w-[320px] h-[115px] sm:h-[130px] lg:h-[140px] pointer-events-none mx-auto">
-            <svg 
-              viewBox="0 0 440 220" 
-              className="w-full h-full drop-shadow-xl overflow-visible"
-              fill="none" 
-              xmlns="http://www.w3.org/2000/svg"
+          {/* Botão CTA Pílula Branca (Topo Direito) */}
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              if (onViewAll) onViewAll();
+            }}
+            className={`hidden sm:inline-flex items-center gap-2.5 px-4 lg:px-5 py-2 rounded-full bg-white hover:bg-amber-50 text-slate-950 shadow-2xl shadow-black/50 border-2 ${
+              isOutubroRosa ? 'border-pink-200/80' : 'border-amber-200/80'
+            } transition-all duration-200 hover:scale-[1.03] active:scale-95 cursor-pointer shrink-0`}
+          >
+            <span className="flex items-center text-slate-900">
+              <span className="flex flex-col gap-[2px] mr-0.5">
+                <span className="w-2 h-[1.5px] bg-slate-900 rounded-full" />
+                <span className="w-1.5 h-[1.5px] bg-slate-900 rounded-full self-end" />
+                <span className="w-2.5 h-[1.5px] bg-slate-900 rounded-full" />
+              </span>
+              <ShoppingCart className="w-5 h-5 stroke-[2.4]" />
+            </span>
+            <span className="text-left leading-tight">
+              <span className="block text-sm lg:text-[15px] font-black italic tracking-tight text-slate-950">
+                Compre agora!
+              </span>
+              <span className="block text-[9.5px] font-semibold text-slate-600">
+                Aproveite por tempo limitado.
+              </span>
+            </span>
+          </button>
+        </div>
+
+        {/* Linha Central: Headline Esquerda + Selo 3D -XX% OFF */}
+        <div className="flex flex-col md:flex-row md:items-center gap-4 sm:gap-6 lg:gap-8 lg:pr-[34%] xl:pr-[38%]">
+          {/* Bloco Tipográfico Esquerdo */}
+          <div className="space-y-1.5 shrink-0">
+            <h2 className="leading-[0.95] tracking-tight">
+              <span className="block text-2xl sm:text-4xl lg:text-[42px] font-black text-white drop-shadow-[0_3px_10px_rgba(0,0,0,0.6)]">
+                {firstLine}
+              </span>
+              <span
+                className={`block text-3xl sm:text-5xl lg:text-[52px] font-black italic bg-clip-text text-transparent drop-shadow-[0_4px_14px_rgba(255,120,0,0.35)] ${
+                  isOutubroRosa
+                    ? 'bg-gradient-to-b from-[#FBCFE8] via-[#F472B6] to-[#DB2777]'
+                    : 'bg-gradient-to-b from-[#FFE066] via-[#FFA500] to-[#FF5E00]'
+                }`}
+              >
+                Calçados
+              </span>
+              <span className="block text-xl sm:text-3xl lg:text-[32px] font-bold italic text-white/95 mt-0.5">
+                e muito mais!
+              </span>
+            </h2>
+
+            {/* Traço luminoso curvo */}
+            <div className="pt-0.5">
+              <svg
+                viewBox="0 0 260 12"
+                className="w-44 sm:w-56 h-2.5 overflow-visible"
+                fill="none"
+              >
+                <path
+                  d="M 2 9 Q 120 1 258 4"
+                  stroke={isOutubroRosa ? '#F472B6' : '#FF8C00'}
+                  strokeWidth="2.8"
+                  strokeLinecap="round"
+                />
+              </svg>
+            </div>
+
+            {/* Subtítulo / Tagline */}
+            <p className="text-xs sm:text-sm lg:text-[15px] italic text-white/90 font-medium pt-0.5">
+              Estilo, qualidade e{' '}
+              <span className={isOutubroRosa ? 'text-pink-300 font-black' : 'text-[#FFB300] font-black'}>
+                economia
+              </span>{' '}
+              em um só lugar!
+            </p>
+          </div>
+
+          {/* Selo 3D de Alto Impacto: -XX% OFF (Dinâmico) */}
+          <div className="relative inline-flex flex-col items-start self-start md:self-center shrink-0">
+            {/* 3 Faíscas de Energia no Topo Esquerdo */}
+            <svg
+              viewBox="0 0 54 44"
+              className="absolute -top-6 -left-2 w-10 h-8 sm:w-12 sm:h-10 pointer-events-none"
+              fill="none"
             >
-              <defs>
-                {/* Gradiente do Pódio Superior */}
-                <linearGradient id="podiumTopGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                  <stop offset="0%" stopColor={saldaoTokens.podiumTopStops[0]} />
-                  <stop offset="50%" stopColor={saldaoTokens.podiumTopStops[1]} />
-                  <stop offset="100%" stopColor={saldaoTokens.podiumTopStops[2]} />
-                </linearGradient>
-
-                {/* Gradiente da Face do Pódio */}
-                <linearGradient id="podiumBodyGrad" x1="0%" y1="0%" x2="0%" y2="100%">
-                  <stop offset="0%" stopColor={saldaoTokens.podiumBodyStops[0]} />
-                  <stop offset="100%" stopColor={saldaoTokens.podiumBodyStops[1]} />
-                </linearGradient>
-
-                {/* Gradiente da Sacola Temática */}
-                <linearGradient id="themeBagGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                  <stop offset="0%" stopColor={saldaoTokens.themeBagStops[0]} />
-                  <stop offset="60%" stopColor={saldaoTokens.themeBagStops[1]} />
-                  <stop offset="100%" stopColor={saldaoTokens.themeBagStops[2]} />
-                </linearGradient>
-
-                {/* Gradiente da Sacola Laranja */}
-                <linearGradient id="orangeBagGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                  <stop offset="0%" stopColor="#FF8C00" />
-                  <stop offset="100%" stopColor="#E64A00" />
-                </linearGradient>
-
-                {/* Sombra de Contato Suave */}
-                <radialGradient id="softGroundShadow" cx="50%" cy="50%" r="50%">
-                  <stop offset="0%" stopColor="#000000" stopOpacity="0.75" />
-                  <stop offset="60%" stopColor="#000000" stopOpacity="0.3" />
-                  <stop offset="100%" stopColor="#000000" stopOpacity="0" />
-                </radialGradient>
-              </defs>
-
-              {/* 1. Sombra do Pódio no Chão */}
-              <ellipse cx="230" cy="195" rx="130" ry="22" fill="url(#softGroundShadow)" />
-
-              {/* 2. Face Cilíndrica do Pódio */}
-              <path 
-                d="M 105 150 Q 230 190 355 150 L 355 180 Q 230 220 105 180 Z" 
-                fill="url(#podiumBodyGrad)" 
-              />
-              
-              {/* 3. Topo Elíptico do Pódio */}
-              <ellipse 
-                cx="230" 
-                cy="150" 
-                rx="125" 
-                ry="36" 
-                fill="url(#podiumTopGrad)" 
-                stroke={saldaoTokens.podiumRingStroke} 
-                strokeWidth="1.5"
-                strokeOpacity="0.4"
-              />
-
-              {/* 4. Sacola Laranja de Fundo (Esquerda) */}
-              <g transform="translate(130, 75) rotate(-6)">
-                <path 
-                  d="M 18 10 C 18 -6, 42 -6, 42 10" 
-                  fill="none" 
-                  stroke="#FFB049" 
-                  strokeWidth="3" 
-                  strokeLinecap="round" 
-                />
-                <rect x="5" y="10" width="50" height="60" rx="5" fill="url(#orangeBagGrad)" />
-                <path d="M 5 22 L 55 22" stroke="white" strokeOpacity="0.2" strokeWidth="1" />
-              </g>
-
-              {/* 5. Sacola Temática com Ícone de Carrinho (Fundo/Centro) */}
-              <g transform="translate(195, 30)">
-                <path 
-                  d="M 28 22 C 28 -4, 62 -4, 62 22" 
-                  fill="none" 
-                  stroke={saldaoTokens.themeBagHandle} 
-                  strokeWidth="4" 
-                  strokeLinecap="round" 
-                />
-                <rect 
-                  x="5" 
-                  y="22" 
-                  width="80" 
-                  height="105" 
-                  rx="6" 
-                  fill="url(#themeBagGrad)" 
-                  stroke={saldaoTokens.themeBagStroke} 
-                  strokeWidth="1.5" 
-                  strokeOpacity="0.4"
-                />
-                <g transform="translate(28, 48) scale(1.15)">
-                  <path 
-                    d="M 2 3 L 7 3 L 12 18 L 26 18 L 30 7 L 10 7" 
-                    fill="none" 
-                    stroke="#FFFFFF" 
-                    strokeWidth="2" 
-                    strokeLinecap="round" 
-                    strokeLinejoin="round" 
-                  />
-                  <circle cx="14" cy="22" r="2" fill="#FFFFFF" />
-                  <circle cx="24" cy="22" r="2" fill="#FFFFFF" />
-                  <line x1="16" y1="10" x2="16" y2="15" stroke="#FFFFFF" strokeWidth="1.5" strokeLinecap="round" />
-                  <line x1="21" y1="10" x2="21" y2="15" stroke="#FFFFFF" strokeWidth="1.5" strokeLinecap="round" />
-                </g>
-              </g>
-
-              {/* 6. Sombra dos Calçados sobre o Topo do Pódio */}
-              <ellipse cx="235" cy="158" rx="85" ry="16" fill="rgba(0, 0, 0, 0.6)" />
-
-              {/* 7. Par de Tênis Esportivo Moderno (Ilustração Vetorial 100% Código) */}
-              {/* Tênis Esquerdo */}
-              <g transform="translate(155, 95) scale(0.85)">
-                <path 
-                  d="M 12 55 C 25 58, 65 59, 105 54 C 115 53, 128 47, 134 38 C 130 38, 122 39, 114 42 C 90 44, 45 45, 18 43 C 14 43, 11 48, 12 55 Z" 
-                  fill="#1C212D" 
-                />
-                <path 
-                  d="M 14 44 C 38 46, 85 45, 112 41 C 122 39, 129 35, 132 30 C 122 28, 102 30, 80 32 C 45 35, 25 36, 15 36 C 11 36, 12 40, 14 44 Z" 
-                  fill="#F1F3F8" 
-                />
-                <path 
-                  d="M 22 36 C 35 22, 50 16, 68 15 C 80 20, 92 24, 110 26 C 122 27, 128 31, 122 33 C 105 32, 45 35, 22 36 Z" 
-                  fill="#C5CCD9" 
-                />
-                <path 
-                  d="M 38 20 C 44 10, 56 6, 68 6 C 72 10, 75 16, 78 20 Z" 
-                  fill="#E4E8F0" 
-                />
-              </g>
-
-              {/* Tênis Direito (Principal, em Primeiro Plano) */}
-              <g transform="translate(180, 100)">
-                <path 
-                  d="M 16 56 C 30 60, 80 61, 125 55 C 136 53, 148 46, 154 36 C 148 37, 138 39, 126 42 C 95 45, 45 46, 20 44 C 15 44, 13 50, 16 56 Z" 
-                  fill="#181D26" 
-                />
-                <path 
-                  d="M 18 45 C 45 47, 98 46, 128 41 C 138 39, 146 34, 150 28 C 140 27, 120 29, 95 32 C 55 35, 30 36, 18 36 C 14 36, 15 41, 18 45 Z" 
-                  fill="#FFFFFF" 
-                  stroke="#E2E8F0"
-                  strokeWidth="0.8"
-                />
-                <path 
-                  d="M 45 43 Q 75 42 110 38" 
-                  stroke="#CBD5E1" 
-                  strokeWidth="1.5" 
-                  strokeLinecap="round" 
-                />
-                <path 
-                  d="M 24 36 C 38 20, 56 14, 76 13 C 92 18, 106 23, 128 25 C 142 27, 148 30, 140 32 C 120 31, 55 35, 24 36 Z" 
-                  fill="#DCE2EC" 
-                />
-                <path 
-                  d="M 68 18 C 76 22, 88 26, 106 28 C 102 34, 90 35, 78 34 C 70 30, 66 24, 68 18 Z" 
-                  fill="#C29B76" 
-                />
-                <path 
-                  d="M 112 26 C 126 27, 142 29, 136 33 C 122 33, 110 30, 112 26 Z" 
-                  fill="#F8FAFC" 
-                />
-                <path 
-                  d="M 45 18 C 52 7, 66 3, 78 3 C 82 8, 85 14, 88 18 Z" 
-                  fill="#FFFFFF" 
-                />
-                <line x1="60" y1="10" x2="72" y2="12" stroke="#64748B" strokeWidth="1.5" strokeLinecap="round" />
-                <line x1="64" y1="14" x2="77" y2="16" stroke="#64748B" strokeWidth="1.5" strokeLinecap="round" />
-                <line x1="68" y1="18" x2="82" y2="20" stroke="#64748B" strokeWidth="1.5" strokeLinecap="round" />
-                <path 
-                  d="M 32 28 C 30 20, 36 12, 48 10 C 45 18, 38 24, 32 28 Z" 
-                  fill="#475569" 
-                />
-              </g>
+              <path d="M 10 38 L 4 22 L 15 24 Z" fill={isOutubroRosa ? '#F472B6' : '#FFB800'} />
+              <path d="M 24 30 L 22 8 L 32 14 Z" fill={isOutubroRosa ? '#FBCFE8' : '#FFD54F'} />
+              <path d="M 38 30 L 44 14 L 50 22 Z" fill={isOutubroRosa ? '#EC4899' : '#FF9100'} />
             </svg>
-          </div>
 
-          {/* Lado Direito: Botão de Ação Destacado em Pílula Branca (Posicionado Confortavelmente com Margem) */}
-          <div className="z-20 shrink-0 self-start lg:self-center pr-1 sm:pr-2">
-            <button 
-              onClick={onViewAll}
-              className={`inline-flex items-center space-x-2 px-5 sm:px-6 py-2.5 sm:py-3 rounded-full bg-white hover:bg-slate-100 ${
-                `${saldaoTokens.btnText} ${saldaoTokens.btnHoverText}`
-              } font-black text-xs sm:text-sm tracking-tight shadow-xl hover:shadow-2xl hover:shadow-white/20 active:scale-95 transition-all duration-200 cursor-pointer group/btn whitespace-nowrap`}
+            {/* Placa -XX% */}
+            <div
+              className={`relative -skew-x-6 rounded-2xl border-2 px-4 sm:px-5 py-1.5 sm:py-2 bg-gradient-to-b from-[#2A1B10]/90 via-[#17110C]/95 to-[#0E0A08]/95 backdrop-blur-sm ${
+                isOutubroRosa
+                  ? 'border-pink-400/80 shadow-[0_0_28px_rgba(236,72,153,0.45)]'
+                  : 'border-amber-400/80 shadow-[0_0_28px_rgba(255,140,0,0.45)]'
+              }`}
             >
-              <span>Ver todos os calçados em saldão</span>
-              <ArrowRight className={`w-4 h-4 stroke-[2.8] ${saldaoTokens.btnArrowColor} group-hover/btn:translate-x-1.5 transition-transform shrink-0`} />
-            </button>
+              <span
+                className="block text-4xl sm:text-6xl lg:text-[66px] font-black leading-none tracking-tighter text-white"
+                style={{
+                  textShadow: isOutubroRosa
+                    ? '0 4px 0 #9D174D, 0 8px 18px rgba(0,0,0,0.75)'
+                    : '0 4px 0 #B44300, 0 8px 18px rgba(0,0,0,0.75)',
+                }}
+              >
+                -{discountPercent}%
+              </span>
+            </div>
+
+            {/* Faixa OFF Dourada/Âmbar */}
+            <div
+              className={`-mt-2.5 ml-6 sm:ml-8 -skew-x-6 rounded-xl px-5 sm:px-7 py-1 sm:py-1.5 border shadow-xl ${
+                isOutubroRosa
+                  ? 'bg-gradient-to-b from-[#F9A8D4] via-[#EC4899] to-[#BE185D] border-pink-200/70 text-white'
+                  : 'bg-gradient-to-b from-[#FFE055] via-[#FFB300] to-[#E67300] border-amber-200/70 text-[#1E140B]'
+              }`}
+            >
+              <span className="block text-xl sm:text-3xl lg:text-[32px] font-black leading-none tracking-wider">
+                OFF
+              </span>
+            </div>
           </div>
 
+          {/* CTA Mobile (visível em telas < sm) */}
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              if (onViewAll) onViewAll();
+            }}
+            className="sm:hidden inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-full bg-white text-slate-950 font-black text-xs shadow-xl active:scale-95 w-fit"
+          >
+            <ShoppingCart className="w-4 h-4 stroke-[2.5]" />
+            <span>Compre agora!</span>
+          </button>
         </div>
 
-        {/* Bloco Inferior: Barra de Confiança e Vantagens (4 Pilares em Código) */}
-        <div className="pt-3 mt-3 border-t border-white/10 grid grid-cols-2 md:grid-cols-4 gap-2.5 sm:gap-3 text-left z-20">
-          
-          {/* Pilar 1: Entrega Rápida */}
-          <div className="flex items-center space-x-2">
-            <Truck className={`h-3.5 w-3.5 ${saldaoTokens.trustIconColor} shrink-0 stroke-[2.2]`} />
-            <div>
-              <h5 className="text-[10px] sm:text-[11px] font-bold text-white tracking-tight leading-none">
-                Entrega Rápida
-              </h5>
-              <span className={`text-[8px] sm:text-[9px] ${saldaoTokens.trustSubtitleColor} leading-none`}>
-                Para todo o Brasil
-              </span>
-            </div>
+        {/* 5. Barra Inferior de Confiança (Pílula Escura Translúcida com 3 Pilares) */}
+        <div
+          className={`w-full rounded-2xl sm:rounded-full bg-black/65 backdrop-blur-md border px-4 sm:px-6 py-2.5 grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-0 sm:divide-x divide-white/15 ${
+            isOutubroRosa ? 'border-pink-400/30' : 'border-amber-400/30'
+          }`}
+        >
+          <div className="flex items-center sm:justify-center gap-2.5 sm:pr-4">
+            <ShieldCheck
+              className={`w-4 h-4 sm:w-5 sm:h-5 shrink-0 stroke-[2.2] ${
+                isOutubroRosa ? 'text-pink-400' : 'text-[#FFA800]'
+              }`}
+            />
+            <span className="text-xs sm:text-[13px] font-bold text-white tracking-tight">
+              Compra Segura
+            </span>
           </div>
 
-          {/* Pilar 2: Compra Segura */}
-          <div className="flex items-center space-x-2">
-            <ShieldCheck className={`h-3.5 w-3.5 ${saldaoTokens.trustIconColor} shrink-0 stroke-[2.2]`} />
-            <div>
-              <h5 className="text-[10px] sm:text-[11px] font-bold text-white tracking-tight leading-none">
-                Compra Segura
-              </h5>
-              <span className={`text-[8px] sm:text-[9px] ${saldaoTokens.trustSubtitleColor} leading-none`}>
-                Seus dados protegidos
-              </span>
-            </div>
+          <div className="flex items-center sm:justify-center gap-2.5 sm:px-4">
+            <CreditCard
+              className={`w-4 h-4 sm:w-5 sm:h-5 shrink-0 stroke-[2.2] ${
+                isOutubroRosa ? 'text-pink-400' : 'text-[#FFA800]'
+              }`}
+            />
+            <span className="text-xs sm:text-[13px] font-bold text-white tracking-tight">
+              Diversas Formas de Pagamento
+            </span>
           </div>
 
-          {/* Pilar 3: Parcele em até 10x */}
-          <div className="flex items-center space-x-2">
-            <CreditCard className={`h-3.5 w-3.5 ${saldaoTokens.trustIconColor} shrink-0 stroke-[2.2]`} />
-            <div>
-              <h5 className="text-[10px] sm:text-[11px] font-bold text-white tracking-tight leading-none">
-                Parcele em até 10x
-              </h5>
-              <span className={`text-[8px] sm:text-[9px] ${saldaoTokens.trustSubtitleColor} leading-none`}>
-                No cartão de crédito
-              </span>
-            </div>
+          <div className="flex items-center sm:justify-center gap-2.5 sm:pl-4">
+            <Truck
+              className={`w-4 h-4 sm:w-5 sm:h-5 shrink-0 stroke-[2.2] ${
+                isOutubroRosa ? 'text-pink-400' : 'text-[#FFA800]'
+              }`}
+            />
+            <span className="text-xs sm:text-[13px] font-bold text-white tracking-tight">
+              Entrega para todo o Brasil
+            </span>
           </div>
-
-          {/* Pilar 4: Troca e Devolução */}
-          <div className="flex items-center space-x-2">
-            <RefreshCw className={`h-3.5 w-3.5 ${saldaoTokens.trustIconColor} shrink-0 stroke-[2.2]`} />
-            <div>
-              <h5 className="text-[10px] sm:text-[11px] font-bold text-white tracking-tight leading-none">
-                Troca e Devolução
-              </h5>
-              <span className={`text-[8px] sm:text-[9px] ${saldaoTokens.trustSubtitleColor} leading-none`}>
-                Sem complicação
-              </span>
-            </div>
-          </div>
-
         </div>
-
       </div>
     </div>
   );
