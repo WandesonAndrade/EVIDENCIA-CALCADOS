@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
+import { getProductPrices } from '../utils/productPricing';
 import { 
   Trash2, MessageSquare, ArrowLeft, ShoppingBag, CreditCard, 
   Zap, ShieldCheck, MapPin, Truck, CheckCircle2, Info
@@ -21,7 +22,8 @@ export const Cart: React.FC = () => {
     setCurrentView,
     products,
     setSelectedProduct,
-    theme
+    theme,
+    pricingConfig
   } = useApp();
 
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
@@ -29,13 +31,11 @@ export const Cart: React.FC = () => {
   const isDark = theme === 'dark';
   
   const getPixPrice = (p: any) => {
-    const pVista = p.precoVista ?? p.preco_vista ?? p.precoAvista ?? p.priceCash ?? p.pricePix;
-    return typeof pVista === 'number' && pVista > 0 ? pVista : (p.price > 0 ? Math.round(p.price * 0.9 * 100) / 100 : p.price);
+    return getProductPrices(p, pricingConfig).vista;
   };
   
   const getCartaoPrice = (p: any) => {
-    const pCartao = p.precoCartao ?? p.preco_cartao ?? p.priceCard;
-    return typeof pCartao === 'number' && pCartao > 0 ? pCartao : (p.price > 0 ? Math.round(p.price * 0.9 * 100) / 100 : p.price);
+    return getProductPrices(p, pricingConfig).cartao;
   };
 
   const getActiveDisplayPrice = (p: any) => {

@@ -1,10 +1,11 @@
 import React, { createContext, useContext, useState, useEffect, useRef, useCallback, useMemo } from 'react';
-import { Product, CartItem, Order, OrderItem, PaymentStatus, OrderStatus, UserProfile, UserRole, CrediarioStatus, Category, MoblinkConfig, MoblinkSyncLog, MoblinkSyncLogItem, EvidenciaAuthSession, HeroBanner, HomeSectionConfig, AboutConfig, ContactConfig, StoreConfig, ViewMode, SaldaoConfig, PromoCampaign, Seller, StoreThemeId, FeaturedPromoCard, InstallmentDiscountConfig, KitProduct } from '../types';
+import { Product, CartItem, Order, OrderItem, PaymentStatus, OrderStatus, UserProfile, UserRole, CrediarioStatus, Category, MoblinkConfig, MoblinkSyncLog, MoblinkSyncLogItem, EvidenciaAuthSession, HeroBanner, HomeSectionConfig, AboutConfig, ContactConfig, StoreConfig, ViewMode, SaldaoConfig, PromoCampaign, Seller, StoreThemeId, FeaturedPromoCard, InstallmentDiscountConfig, PricingConfig, KitProduct } from '../types';
 import { subscribeToKits, kitToProduct, isKitProduct } from '../services/kitService';
 import { loadSaldaoConfig, saveSaldaoConfig, DEFAULT_SALDAO_CONFIG, getSaldaoProductPrice } from '../services/saldaoService';
 import { loadThemeConfig, saveThemeConfig, DEFAULT_THEME_CONFIG } from '../services/themeService';
 import { getStoreThemeTokens, StoreThemeTokens } from '../theme/storeThemes';
 import { loadInstallmentDiscountConfig, saveInstallmentDiscountConfig, DEFAULT_INSTALLMENT_DISCOUNT_CONFIG } from '../services/installmentDiscountService';
+import { loadPricingConfig, savePricingConfig, sanitizePricingConfig, DEFAULT_PRICING_CONFIG } from '../services/pricingConfigService';
 import { loadPromotionsFromLocalStorage, savePromotionsToLocalStorage, savePromotionToFirestore, deletePromotionFromFirestore, PROMOTIONS_COLLECTION, getApplicablePromotion } from '../services/promotionsService';
 import { loadSellersFromLocalStorage, saveSellersToLocalStorage, saveSellerToFirestore, deleteSellerFromFirestore, SELLERS_COLLECTION } from '../services/sellersService';
 import { db, auth, seedDatabaseIfNeeded, SEED_PRODUCTS } from '../lib/firebase';
@@ -143,6 +144,8 @@ interface AppContextProps {
   // Desconto de Pontualidade nas Parcelas do Crediário
   installmentDiscountConfig: InstallmentDiscountConfig;
   updateInstallmentDiscountConfig: (config: Partial<InstallmentDiscountConfig>) => Promise<void>;
+  pricingConfig: PricingConfig;
+  updatePricingConfig: (config: Partial<PricingConfig>) => Promise<void>;
   // Ofertas & Promoções
   promotions: PromoCampaign[];
   isLoadingPromotions: boolean;
@@ -569,6 +572,37 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return merged;
     });
   }, []);
+
+  // Regras Globais de Preço (À Vista / Pix e Cartão sobre o Preço de Tabela do ERP)
+  const [pricingConfig, setPricingConfig] = useState<PricingConfig>(DEFAULT_PRICING_CONFIG);
+
+  useEffect(() => {
+    loadPricingConfig().then(cfg => {
+      setPricingConfig(cfg);
+    });
+
+    const unsub = onSnapshot(doc(db, 'settings', 'pricing'), (docSnap) => {
+      if (docSnap.exists()) {
+        const sanitized = sanitizePricingConfig(docSnap.data() as Partial<PricingConfig>);
+        setPricingConfig(sanitized);
+        if (typeof window !== 'undefined') {
+          localStorage.setItem('evidencia_pricing_config', JSON.stringify(sanitized));
+        }
+      }
+    }, (err) => {
+      console.warn('[AppContext] Falha ao ouvir mudanças em tempo real das regras de preço:', err);
+    });
+
+    return () => unsub();
+  }, []);
+
+  const updatePricingConfig = useCallback(async (newConfig: Partial<PricingConfig>) => {
+    const updated = await savePricingConfig({
+      ...pricingConfig,
+      ...newConfig,
+    });
+    setPricingConfig(updated);
+  }, [pricingConfig]);
 
   // Ofertas & Promoções State & Handlers
   const [promotions, setPromotions] = useState<PromoCampaign[]>(() => loadPromotionsFromLocalStorage());
@@ -3358,6 +3392,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         updateStoreTheme,
         installmentDiscountConfig,
         updateInstallmentDiscountConfig,
+        pricingConfig,
+        updatePricingConfig,
         promotions,
         isLoadingPromotions,
         savePromotion,

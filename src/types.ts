@@ -92,6 +92,10 @@ export interface Product {
   precoVista?: number;
   precoCartao?: number;
   preco_cartao?: number;
+  priceManualOverride?: {
+    vista?: boolean;
+    cartao?: boolean;
+  };
   precoCrediario?: number;
   preco_crediario?: number;
   originalPrice?: number;
@@ -575,6 +579,13 @@ export interface StoreConfig {
   homeSections: HomeSectionConfig[];
   aboutConfig: AboutConfig;
   contactConfig: ContactConfig;
+}
+
+export interface PricingConfig {
+  vistaDiscountPercent: number;
+  cartaoDiscountPercent: number;
+  maxInstallments?: number;
+  updatedAt?: string;
 }
 
 export interface ICreditEvaluation {

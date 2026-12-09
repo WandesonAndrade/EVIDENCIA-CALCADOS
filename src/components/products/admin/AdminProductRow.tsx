@@ -3,10 +3,12 @@ import { Product } from '../../../types';
 import { ProductImage } from '../atomic/ProductImage';
 import { 
   extractClassificacaoCategoria, 
-  extractPrecoVistaMoblink, 
+  extractPrecoTabelaMoblink, 
   extractSaldoLojaMoblink,
   hasProductValidGrade
 } from '../../../services/moblinkProductsService';
+import { useApp } from '../../../context/AppContext';
+import { getProductPrices } from '../../../utils/productPricing';
 import { normalizeCategoryName } from '../../../services/moblinkCategoriesService';
 import { 
   ShieldCheck, 
@@ -48,12 +50,14 @@ export const AdminProductRow: React.FC<AdminProductRowProps> = ({
   isPhotoBroken,
   onImageError,
 }) => {
+  const { pricingConfig } = useApp();
   const mobId = String(item.id || item.moblinkId || 'MOB-000');
   const isErpSynced = !item.isManual && (item.moblinkId || String(item.id).startsWith('MOB-') || true);
   const hasEnrichedMedia = Boolean(existingDb && existingDb.images && existingDb.images.length > 0);
   const hasMedia = hasEnrichedMedia || Boolean(item.foto_uri || item.foto_url || item.foto || item.imagem || item.image);
 
-  const precoVista = extractPrecoVistaMoblink(item) || Number(item.preco_venda_fracao ?? item.preco_venda ?? item.preco ?? item.price ?? 0);
+  const precoTabelaBase = extractPrecoTabelaMoblink(item) || Number(item.preco_venda_fracao ?? item.preco_venda ?? item.preco ?? item.price ?? existingDb?.price ?? 0);
+  const precoVista = getProductPrices({ ...(existingDb || {}), price: precoTabelaBase }, pricingConfig).vista;
   const estoqueAtual = extractSaldoLojaMoblink(item);
 
   const catInfo = extractClassificacaoCategoria(existingDb || item);

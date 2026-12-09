@@ -45,12 +45,12 @@ import { db } from '../../../lib/firebase';
 import { doc, setDoc } from 'firebase/firestore';
 import {
   extractPrecoTabelaMoblink,
-  extractPrecoVistaMoblink,
-  extractPrecoCartaoMoblink,
   extractSaldoLojaMoblink,
   extractClassificacaoCategoria,
   hasProductValidPhoto,
 } from '../../../services/moblinkProductsService';
+import { useApp } from '../../../context/AppContext';
+import { getProductPrices } from '../../../utils/productPricing';
 import { isPlaceholderUrl, NO_PHOTO_SVG } from '../../../utils/placeholder';
 import { normalizeCategoryName } from '../../../services/moblinkCategoriesService';
 import { resolveProductBrand, KNOWN_FOOTWEAR_BRANDS } from '../../../utils/brandUtils';
@@ -172,6 +172,7 @@ export const ProductEditPage: React.FC<ProductEditPageProps> = ({
   setKitManualPrice,
   allProductsForKit = [],
 }) => {
+  const { pricingConfig } = useApp();
   if (!selectedProduct) return null;
 
   const [activeTab, setActiveTab] = useState<'editor' | 'preview'>('editor');
@@ -332,10 +333,11 @@ export const ProductEditPage: React.FC<ProductEditPageProps> = ({
     return computeKitStock(dummyKit, kitProductsMap);
   }, [isKit, selectedProduct, editName, richDescription, images, kitItems, kitPricingMode, calculatedKitPricing, editVisible, kitProductsMap]);
 
-  // Dados do ERP (ou calculados para Kit)
+  // Preço de Tabela vem do ERP; À Vista e Cartão são calculados pela regra global do e-commerce
   const precoTabela = isKit ? (calculatedKitPricing?.originalTotal || 0) : extractPrecoTabelaMoblink(selectedProduct);
-  const precoVista = isKit ? (calculatedKitPricing?.finalPrice || 0) : extractPrecoVistaMoblink(selectedProduct);
-  const precoCartao = isKit ? (calculatedKitPricing?.finalPrice || 0) : extractPrecoCartaoMoblink(selectedProduct);
+  const resolvedProductPrices = getProductPrices({ ...selectedProduct, price: precoTabela }, pricingConfig);
+  const precoVista = isKit ? (calculatedKitPricing?.finalPrice || 0) : resolvedProductPrices.vista;
+  const precoCartao = isKit ? (calculatedKitPricing?.finalPrice || 0) : resolvedProductPrices.cartao;
   const saldoEstoque = isKit ? (calculatedKitStock?.stock || 0) : extractSaldoLojaMoblink(selectedProduct);
   const catInfo = extractClassificacaoCategoria(selectedProduct);
   const categoriaNome = isKit ? 'Kits & Combos' : normalizeCategoryName(selectedProduct.category || selectedProduct.nome_grupo || selectedProduct.categoria || catInfo.category || 'Calçados');

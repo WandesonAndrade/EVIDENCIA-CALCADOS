@@ -1,8 +1,9 @@
 import React from 'react';
-import { Product } from '../../../types';
+import { PricingConfig, Product } from '../../../types';
 import { useApp } from '../../../context/AppContext';
 import { getSaldaoProductPrice } from '../../../services/saldaoService';
 import { getApplicablePromotion } from '../../../services/promotionsService';
+import { getProductPrices } from '../../../utils/productPricing';
 
 export interface ProductPriceDisplayProps {
   product: Product;
@@ -14,12 +15,14 @@ export interface ProductPriceDisplayProps {
 export function calculateProductPriceDetails(
   product: Product,
   saldaoConfig?: any,
-  promotions: any[] = []
+  promotions: any[] = [],
+  pricingConfig?: PricingConfig | null
 ) {
   const saldaoCalc = getSaldaoProductPrice(product, saldaoConfig);
   const applicablePromo = getApplicablePromotion(product, promotions);
+  const resolvedPrices = getProductPrices(product, pricingConfig);
 
-  let mainPrice = saldaoCalc.isSaldao ? saldaoCalc.pricePrazo : (saldaoCalc.price ?? product.price ?? 0);
+  let mainPrice = saldaoCalc.isSaldao ? saldaoCalc.pricePrazo : (resolvedPrices.cartao || product.price || 0);
   let originalPrice = saldaoCalc.isSaldao
     ? saldaoCalc.originalPrice
     : product.originalPrice && product.originalPrice > product.price
@@ -45,9 +48,9 @@ export function calculateProductPriceDetails(
     ? (saldaoCalc.priceVista ?? mainPrice)
     : applicablePromo
       ? (applicablePromo.priceVista ?? mainPrice)
-      : (product.precoVista ?? product.preco_vista ?? (mainPrice * 0.9));
+      : resolvedPrices.vista;
   const pixPrice = (rawPix || 0).toFixed(2).replace('.', ',');
-  const parcelas = 10;
+  const parcelas = resolvedPrices.maxInstallments || 10;
   const valorParcela = ((mainPrice || 0) / parcelas).toFixed(2).replace('.', ',');
 
   return {
@@ -70,7 +73,7 @@ export const ProductPriceDisplay: React.FC<ProductPriceDisplayProps> = ({
   showInstallments = true,
   compact = false,
 }) => {
-  const { saldaoConfig, promotions = [], storeThemeTokens } = useApp();
+  const { saldaoConfig, promotions = [], storeThemeTokens, pricingConfig } = useApp();
   const isDark = theme === 'dark';
   const cardTokens = storeThemeTokens.cards;
 
@@ -84,7 +87,7 @@ export const ProductPriceDisplay: React.FC<ProductPriceDisplayProps> = ({
     isSaldao,
     saldaoCalc,
     applicablePromo,
-  } = calculateProductPriceDetails(product, saldaoConfig, promotions);
+  } = calculateProductPriceDetails(product, saldaoConfig, promotions, pricingConfig);
 
   const priceColorClass = isDark ? cardTokens.priceColorDark : cardTokens.priceColorLight;
 

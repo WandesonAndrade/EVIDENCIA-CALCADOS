@@ -1,10 +1,11 @@
 import { Product } from '../types';
 import { 
   extractClassificacaoCategoria, 
-  extractPrecoVistaMoblink, 
+  extractPrecoTabelaMoblink, 
   extractSaldoLojaMoblink,
   hasProductValidGrade
 } from './moblinkProductsService';
+import { getProductPrices } from '../utils/productPricing';
 import { normalizeCategoryName } from './moblinkCategoriesService';
 
 /**
@@ -62,8 +63,9 @@ export function generateProductsExcelReport(
     const category = isUnclassified ? 'Sem Classificação Definida' : (catInfo.category || normalizeCategoryName(item.categoria || item.category || 'Calçados'));
     const subcategory = isUnclassified ? '' : (resolveSubcategory ? resolveSubcategory(item, existingDb) : (item.subcategoria || item.subcategory || ''));
 
-    const precoVista = extractPrecoVistaMoblink(item) || Number(item.preco_venda_fracao ?? item.preco_venda ?? item.preco ?? item.price ?? 0);
-    const precoTabela = Number(item.preco_venda ?? item.preco ?? item.price ?? existingDb?.price ?? precoVista);
+    const precoTabela = extractPrecoTabelaMoblink(item) || Number(item.preco_venda ?? item.preco ?? item.price ?? existingDb?.price ?? 0);
+    const resolved = getProductPrices({ ...(existingDb || {}), price: precoTabela });
+    const precoVista = resolved.vista;
     const precoPromo = Number(item.preco_promocao ?? existingDb?.promoPrice ?? 0);
 
     const estoqueAtual = extractSaldoLojaMoblink(item);

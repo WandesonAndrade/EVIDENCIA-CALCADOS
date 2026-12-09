@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
+import { getProductPrices } from '../utils/productPricing';
 import { UserProfile, SavedAddress, PaymentStatus } from '../types';
 import { firebaseAuthService } from '../services/firebaseAuthService';
 import { CompleteProfileModal } from './CompleteProfileModal';
@@ -31,7 +32,8 @@ export const CheckoutPage: React.FC = () => {
     clearCart,
     setCurrentView,
     createOrder,
-    addToast
+    addToast,
+    pricingConfig
   } = useApp();
   
   const isDark = theme === 'dark';
@@ -260,14 +262,13 @@ export const CheckoutPage: React.FC = () => {
 
   const getCalculatedPrice = (item: any, pMethod: string) => {
     const p = item.product;
+    const resolved = getProductPrices(p, pricingConfig);
     if (pMethod === 'Pix') {
-      const pVista = p.precoVista ?? p.preco_vista ?? p.precoAvista ?? p.priceCash ?? p.pricePix;
-      return typeof pVista === 'number' && pVista > 0 ? pVista : (p.price > 0 ? Math.round(p.price * 0.9 * 100) / 100 : p.price);
+      return resolved.vista;
     } else if (pMethod === 'Cartão de Crédito' || pMethod === 'Cartão de Débito') {
-      const pCartao = p.precoCartao ?? p.preco_cartao ?? p.priceCard;
-      return typeof pCartao === 'number' && pCartao > 0 ? pCartao : (p.price > 0 ? Math.round(p.price * 0.9 * 100) / 100 : p.price);
+      return resolved.cartao;
     } else {
-      return p.price; // Crediário / Default
+      return resolved.tabela || p.price; // Crediário / Default
     }
   };
 

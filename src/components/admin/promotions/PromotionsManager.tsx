@@ -18,6 +18,7 @@ import {
   resolveProductSubcategoryName,
 } from '../../products/utils/categoryNavigationUtils';
 import { NO_PHOTO_SVG } from '../../../utils/placeholder';
+import { StorePricingConfigCard } from './StorePricingConfigCard';
 import {
   Gift,
   Plus,
@@ -340,6 +341,9 @@ export const PromotionsManager: React.FC<PromotionsManagerProps> = ({ isDark }) 
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto">
+      {/* 0. REGRAS GLOBAIS DE PREÇO DA LOJA (À VISTA & CARTÃO) */}
+      <StorePricingConfigCard isDark={isDark} />
+
       {/* 1. TOPO: TÍTULO, SUBTÍTULO E BOTÃO NOVA OFERTA */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-3 sm:gap-4">

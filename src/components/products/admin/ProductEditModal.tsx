@@ -26,12 +26,12 @@ import { doc, setDoc } from 'firebase/firestore';
 import { MoblinkRawProduct } from '../../MoblinkProductsManager';
 import {
   extractPrecoTabelaMoblink,
-  extractPrecoVistaMoblink,
-  extractPrecoCartaoMoblink,
   extractSaldoLojaMoblink,
   extractClassificacaoCategoria,
   hasProductValidPhoto,
 } from '../../../services/moblinkProductsService';
+import { useApp } from '../../../context/AppContext';
+import { getProductPrices } from '../../../utils/productPricing';
 import { isPlaceholderUrl } from '../../../utils/placeholder';
 import { normalizeCategoryName, normalizeSubcategoryName } from '../../../services/moblinkCategoriesService';
 import { resolveProductBrand } from '../../../utils/brandUtils';
@@ -128,7 +128,13 @@ export const ProductEditModal: React.FC<ProductEditModalProps> = ({
   preserveExistingImages,
   syncImageUpdateToFirestore,
 }) => {
+  const { pricingConfig } = useApp();
   if (!selectedProduct) return null;
+
+  const resolvedProductPrices = getProductPrices(
+    { ...selectedProduct, price: extractPrecoTabelaMoblink(selectedProduct) },
+    pricingConfig
+  );
 
   const [descTab, setDescTab] = useState<'edit' | 'preview'>('edit');
   const [shippingBoxes, setShippingBoxes] = useState<IShippingBox[]>(INITIAL_SHIPPING_BOXES);
@@ -311,9 +317,11 @@ export const ProductEditModal: React.FC<ProductEditModalProps> = ({
 
             {/* Preço à Vista */}
             <div className="space-y-0.5">
-              <span className="text-[10px] text-slate-400 uppercase font-bold tracking-wider block">Preço à Vista (PIX)</span>
+              <span className="text-[10px] text-slate-400 uppercase font-bold tracking-wider block">
+                Preço à Vista (PIX · -{resolvedProductPrices.vistaDiscountPercent}%)
+              </span>
               <span className="font-black text-sm text-emerald-600 dark:text-emerald-400 font-mono">
-                R$ {extractPrecoVistaMoblink(selectedProduct).toFixed(2).replace('.', ',')}
+                R$ {resolvedProductPrices.vista.toFixed(2).replace('.', ',')}
               </span>
               {selectedProduct.preco_promocao && Number(selectedProduct.preco_promocao) > 0 && (
                 <span className="text-[9px] text-amber-500 font-bold block">Promo: R$ {Number(selectedProduct.preco_promocao).toFixed(2).replace('.', ',')}</span>
@@ -322,9 +330,11 @@ export const ProductEditModal: React.FC<ProductEditModalProps> = ({
 
             {/* Preço Cartão */}
             <div className="space-y-0.5">
-              <span className="text-[10px] text-slate-400 uppercase font-bold tracking-wider block">Preço Cartão</span>
+              <span className="text-[10px] text-slate-400 uppercase font-bold tracking-wider block">
+                Preço Cartão ({resolvedProductPrices.cartaoDiscountPercent > 0 ? `-${resolvedProductPrices.cartaoDiscountPercent}%` : 'Tabela'})
+              </span>
               <span className="font-black text-sm text-blue-600 dark:text-blue-400 font-mono">
-                R$ {extractPrecoCartaoMoblink(selectedProduct).toFixed(2).replace('.', ',')}
+                R$ {resolvedProductPrices.cartao.toFixed(2).replace('.', ',')}
               </span>
             </div>
 

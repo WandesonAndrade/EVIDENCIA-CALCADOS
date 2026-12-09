@@ -315,9 +315,9 @@ export const cleanUndefinedFields = <T extends Record<string, any>>(
 export const extractPrecoTabelaMoblink = (item: any): number => {
   if (!item || typeof item !== "object") return 0;
 
-  // Prioridade 1: preco_venda direto da API MobLink ERP
+  // Prioridade 1: preco_venda direto da API MobLink ERP (evita preferir price já mapeado)
   const direct =
-    item.preco_venda ?? item.price ?? item.preco_venda_fracao ?? item.preco;
+    item.preco_venda ?? item.preco_venda_fracao ?? item.preco ?? item.price;
   const parsedDirect = parseValor(direct);
   if (parsedDirect > 0) return parsedDirect;
 
@@ -647,8 +647,7 @@ export const mapMoblinkToProduct = (item: MoblinkProduto | any): Product => {
       ? priceVal
       : 0;
 
-  const rawPromo =
-    item.promoPrice ?? item.precoOriginal ?? extractPrecoVistaMoblink(item);
+  const rawPromo = item.promoPrice ?? item.preco_promocao;
   const promoPrice =
     typeof rawPromo === "number" &&
     !isNaN(rawPromo) &&
@@ -821,10 +820,12 @@ export const mergeErpSyncWithExistingDbProduct = (
     ? existingDbProd.subcategory
     : erpCatInfo.subcategory;
 
+  // ERP fornece APENAS o preço de Tabela (prazo/carnê). À Vista e Cartão são controlados no painel do e-commerce.
   const livePrice = extractPrecoTabelaMoblink(updatedErpProd) || parseValor(updatedErpProd.price ?? existingDbProd.price);
-  const livePrecoVista = extractPrecoVistaMoblink(updatedErpProd) || (livePrice > 0 ? Math.round(livePrice * 0.9 * 100) / 100 : 0);
-  const livePrecoCartao = extractPrecoCartaoMoblink(updatedErpProd) || (livePrice > 0 ? Math.round(livePrice * 0.9 * 100) / 100 : 0);
-  const livePrecoPromo = parseValor(updatedErpProd.preco_promocao ?? existingDbProd.preco_promocao);
+  const preservedManualOverride = existingDbProd.priceManualOverride;
+  const preservedPrecoVista = existingDbProd.precoVista ?? existingDbProd.preco_vista;
+  const preservedPrecoCartao = existingDbProd.precoCartao ?? existingDbProd.preco_cartao;
+  const livePrecoPromo = parseValor(existingDbProd.preco_promocao ?? updatedErpProd.preco_promocao);
   const liveStock = extractSaldoLojaMoblink(updatedErpProd) ?? updatedErpProd.stock ?? existingDbProd.stock ?? 0;
 
   // Grade & Numerações ativas
@@ -904,10 +905,11 @@ export const mergeErpSyncWithExistingDbProduct = (
     // Atualização integral de Preços (Tabela, Vista, Cartão e Promoção)
     price: livePrice,
     preco_venda: livePrice,
-    precoVista: livePrecoVista,
-    preco_vista: livePrecoVista,
-    precoCartao: livePrecoCartao,
-    preco_cartao: livePrecoCartao,
+    precoVista: preservedPrecoVista,
+    preco_vista: preservedPrecoVista,
+    precoCartao: preservedPrecoCartao,
+    preco_cartao: preservedPrecoCartao,
+    priceManualOverride: preservedManualOverride,
     preco_promocao: livePrecoPromo > 0 ? livePrecoPromo : undefined,
 
     // Atualização integral de Estoque Real
@@ -976,15 +978,20 @@ export const sanitizeProductForFirestore = (
   );
   const cleanClassificacao = rawClass.replace(/\s+/g, "").trim();
 
-  // Preços estritos
+  // Preço de Tabela (única origem do ERP); À Vista e Cartão são opcionais/manuais do e-commerce
   const priceVal = extractPrecoTabelaMoblink(product);
   const price =
     typeof priceVal === "number" && !isNaN(priceVal) && priceVal >= 0
       ? priceVal
       : 0;
 
-  const precoVistaVal = extractPrecoVistaMoblink(product);
-  const precoCartaoVal = extractPrecoCartaoMoblink(product);
+  const manualOverride = (product as any).priceManualOverride;
+  const rawVista = (product as any).precoVista ?? (product as any).preco_vista;
+  const rawCartao = (product as any).precoCartao ?? (product as any).preco_cartao;
+  const precoVistaVal =
+    typeof rawVista === "number" && !isNaN(rawVista) && rawVista > 0 ? rawVista : undefined;
+  const precoCartaoVal =
+    typeof rawCartao === "number" && !isNaN(rawCartao) && rawCartao > 0 ? rawCartao : undefined;
 
   const rawPromo =
     (product as any).promoPrice ??
@@ -1058,10 +1065,9 @@ export const sanitizeProductForFirestore = (
     hasGrade,
     updatedAt,
     preco_venda: price,
-    precoVista: precoVistaVal,
-    preco_vista: precoVistaVal,
-    precoCartao: precoCartaoVal,
-    preco_cartao: precoCartaoVal,
+    ...(precoVistaVal !== undefined ? { precoVista: precoVistaVal, preco_vista: precoVistaVal } : {}),
+    ...(precoCartaoVal !== undefined ? { precoCartao: precoCartaoVal, preco_cartao: precoCartaoVal } : {}),
+    ...(manualOverride ? { priceManualOverride: manualOverride } : {}),
     saldo_loja: stock,
   };
 
@@ -1457,7 +1463,6 @@ export const mapMoblinkProdutoToClean = (items: any[]): MoblinkProduto[] => {
       item.name ||
       `Produto MobLink ${id}`;
 
-    const preco_venda = extractPrecoVistaMoblink(item);
     const saldo_loja = extractSaldoLojaMoblink(item);
 
     const rawFoto =
@@ -1484,10 +1489,9 @@ export const mapMoblinkProdutoToClean = (items: any[]): MoblinkProduto[] => {
     const catInfo = extractClassificacaoCategoria(item);
     const referencia = extractReferenciaMoblink(item);
 
-    // Extrair preço de tabela (carnê), preço à vista e preço de cartão separadamente
+    // Extrai apenas o preço de Tabela (prazo/carnê) do MobLink ERP.
+    // Preços À Vista e Cartão são controlados no painel do e-commerce.
     const precoTabela = extractPrecoTabelaMoblink(item);
-    const precoVista = extractPrecoVistaMoblink(item);
-    const precoCartao = extractPrecoCartaoMoblink(item);
 
     // Extrair preço promocional (se existir)
     const precoPromo =
@@ -1501,14 +1505,8 @@ export const mapMoblinkProdutoToClean = (items: any[]): MoblinkProduto[] => {
       nome: item.nome || item.name || descricao,
       referencia: referencia || undefined,
       referenceCode: referencia || undefined,
-      /** Preço de tabela (carnê / parcelado) */
+      /** Preço de tabela (carnê / parcelado) — única origem de preço do ERP */
       preco_venda: precoTabela,
-      /** Preço à vista (PIX / dinheiro) */
-      preco_vista: precoVista,
-      precoVista: precoVista,
-      /** Preço de cartão */
-      preco_cartao: precoCartao,
-      precoCartao: precoCartao,
       /** Preço promocional opcional */
       preco_promocao: precoPromo,
       saldo_loja,
@@ -1614,34 +1612,16 @@ export const hasProductChanged = (
   if (!existing) return true; // Se não existe no banco, precisa gravar
   if (!fresh) return false;
 
-  // 1. Preço de Tabela (Carnê / Prazo)
+  // 1. Preço de Tabela (Carnê / Prazo) — único preço sincronizado do ERP
   const freshPrice =
-    (fresh as any).price ??
-    (fresh as any).preco_venda ??
-    extractPrecoTabelaMoblink(fresh);
+    extractPrecoTabelaMoblink(fresh) ||
+    (fresh as any).price ||
+    (fresh as any).preco_venda ||
+    0;
   const existingPrice = existing.price ?? existing.preco_venda ?? 0;
   if (Math.abs(freshPrice - existingPrice) > 0.01) return true;
 
-  // 2. Preço à Vista (PIX / Dinheiro) - Apenas se ambos definirem o preço à vista
-  const freshVistaRaw = (fresh as any).precoVista ?? (fresh as any).preco_vista;
-  const existingVistaRaw = existing.precoVista ?? existing.preco_vista;
-  if (freshVistaRaw !== undefined && existingVistaRaw !== undefined) {
-    if (Math.abs(Number(freshVistaRaw) - Number(existingVistaRaw)) > 0.01) return true;
-  }
-
-  // 2b. Preço de Cartão - Apenas se ambos definirem o preço de cartão
-  const freshCartaoRaw = (fresh as any).precoCartao ?? (fresh as any).preco_cartao;
-  const existingCartaoRaw = existing.precoCartao ?? existing.preco_cartao;
-  if (freshCartaoRaw !== undefined && existingCartaoRaw !== undefined) {
-    if (Math.abs(Number(freshCartaoRaw) - Number(existingCartaoRaw)) > 0.01) return true;
-  }
-
-  // 3. Preço Promocional
-  const freshPromo = (fresh as any).promoPrice ?? (fresh as any).preco_promocao ?? 0;
-  const existingPromo = existing.promoPrice ?? existing.preco_promocao ?? 0;
-  if (Math.abs(freshPromo - existingPromo) > 0.01) return true;
-
-  // 4. Estoque / Saldo da loja
+  // 2. Estoque / Saldo da loja
   const freshStock =
     (fresh as any).stock ??
     (fresh as any).saldo_loja ??

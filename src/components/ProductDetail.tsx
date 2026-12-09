@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
+import { getProductPrices } from '../utils/productPricing';
 import { ShoppingCart, ShoppingBag, MapPin, Star, ChevronRight, ArrowLeft, Shield, Sparkles, Heart, Share2, Check, CreditCard, CheckCircle2, AlertCircle, ArrowRight, Truck, RefreshCw, Package, MessageSquare, Search, Loader2, X, Tag, Store, Layers } from 'lucide-react';
 import { getGradeProdutoById, getProdutoGradesFromApi } from '../services/moblinkGradesService';
 import { getSingleProdutoMoblinkFromApi, sanitizeProductForFirestore, mergeErpSyncWithExistingDbProduct, inferCategoryFromProductName, hasProductValidPhoto, hasProductChanged } from '../services/moblinkProductsService';
@@ -41,6 +42,7 @@ export const ProductDetail: React.FC = () => {
     promotions = [],
     storeTheme,
     storeThemeTokens,
+    pricingConfig,
   } = useApp();
 
   const isOutubroRosa = storeTheme === 'outubro-rosa';
@@ -593,23 +595,18 @@ export const ProductDetail: React.FC = () => {
         ? Math.round(((p.originalPrice - p.price) / p.originalPrice) * 100)
         : 0);
 
-  const precoVistaVal = (p as any).precoVista ?? (p as any).preco_vista ?? (p as any).precoAvista ?? (p as any).priceCash ?? (p as any).pricePix;
+  const resolvedProductPrices = getProductPrices(p, pricingConfig);
   const precoVistaCalculado = saldaoCalc.isSaldao
     ? saldaoCalc.priceVista
     : applicablePromo
       ? (applicablePromo.priceVista ?? applicablePromo.promoPrice)
-      : ((typeof precoVistaVal === 'number' && precoVistaVal > 0)
-        ? precoVistaVal
-        : (p.price > 0 ? Math.round(p.price * 0.9 * 100) / 100 : p.price));
+      : resolvedProductPrices.vista;
 
-  const precoCartaoVal = (p as any).precoCartao ?? (p as any).preco_cartao ?? (p as any).priceCard;
   const precoCartaoCalculado = saldaoCalc.isSaldao
     ? saldaoCalc.pricePrazo
     : applicablePromo
       ? (applicablePromo.pricePrazo ?? applicablePromo.promoPrice)
-      : ((typeof precoCartaoVal === 'number' && precoCartaoVal > 0)
-        ? precoCartaoVal
-        : (p.price > 0 ? Math.round(p.price * 0.9 * 100) / 100 : p.price));
+      : resolvedProductPrices.cartao;
 
   const relatedProducts = React.useMemo(() => {
     if (!products || products.length === 0 || !p) return [];
