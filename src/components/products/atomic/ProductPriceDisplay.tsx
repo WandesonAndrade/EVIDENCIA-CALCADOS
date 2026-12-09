@@ -61,6 +61,7 @@ export function calculateProductPriceDetails(
     pixPrice,
     parcelas,
     valorParcela,
+    vistaDiscountPercent: resolvedPrices.vistaDiscountPercent,
     isSaldao: saldaoCalc.isSaldao,
     saldaoCalc,
     applicablePromo,
@@ -84,6 +85,7 @@ export const ProductPriceDisplay: React.FC<ProductPriceDisplayProps> = ({
     pixPrice,
     parcelas,
     valorParcela,
+    vistaDiscountPercent,
     isSaldao,
     saldaoCalc,
     applicablePromo,
@@ -156,7 +158,9 @@ export const ProductPriceDisplay: React.FC<ProductPriceDisplayProps> = ({
                 ? (applicablePromo.discountLabelVista !== applicablePromo.discountLabelPrazo
                     ? `${applicablePromo.tagLabel || 'Oferta'} (${applicablePromo.discountLabelVista} À Vista • ${applicablePromo.discountLabelPrazo} A Prazo)`
                     : `${applicablePromo.tagLabel || 'Oferta'} (${applicablePromo.discountLabelVista || applicablePromo.discountLabel} OFF)`)
-                : 'À Vista no PIX (-10%)'}
+                : vistaDiscountPercent > 0
+                  ? `À Vista no PIX (-${String(vistaDiscountPercent).replace('.', ',')}%)`
+                  : 'À Vista no PIX'}
           </span>
           {originalPrice && (
             <span className="text-[10.5px] min-[390px]:text-xs line-through text-[#52708F]">

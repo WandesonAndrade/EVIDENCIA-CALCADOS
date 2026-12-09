@@ -1186,7 +1186,11 @@ export const ProductDetail: React.FC = () => {
                   </span>
                 ) : precoVistaCalculado < p.price ? (
                   <span className="text-[11px] font-extrabold text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/80 px-2.5 py-1 rounded-full border border-emerald-200">
-                    À Vista (Pix / 10% OFF)
+                    {`À Vista (Pix / ${String(
+                      resolvedProductPrices.origemVista === 'manual' && p.price > 0
+                        ? Math.round(((p.price - precoVistaCalculado) / p.price) * 100)
+                        : resolvedProductPrices.vistaDiscountPercent
+                    ).replace('.', ',')}% OFF)`}
                   </span>
                 ) : (
                   <span className="text-[11px] font-extrabold text-[#003B73] dark:text-slate-300 bg-[#DDF1FF] dark:bg-slate-800 px-2.5 py-1 rounded-full border border-[#006EDB]/20">
@@ -1208,7 +1212,7 @@ export const ProductDetail: React.FC = () => {
                     isOutubroRosa
                       ? isDark ? 'text-pink-300' : 'text-[#9D174D]'
                       : isDark ? 'text-slate-200' : 'text-[#003B73]'
-                  }`}>R$ {(precoCartaoCalculado || 0).toFixed(2).replace('.', ',')}</span> (em até 10x sem juros)
+                  }`}>R$ {(precoCartaoCalculado || 0).toFixed(2).replace('.', ',')}</span> (em até {resolvedProductPrices.maxInstallments}x sem juros)
                 </div>
               </div>
             </div>

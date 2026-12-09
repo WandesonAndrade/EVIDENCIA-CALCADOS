@@ -338,7 +338,7 @@ export const Cart: React.FC = () => {
                 <span>Parcelamento no Cartão</span>
               </p>
               <p className="text-[11px] font-medium leading-relaxed opacity-90">
-                Parcele em até 10x sem juros! Você escolherá o endereço de entrega e a opção de pagamento na próxima etapa.
+                Parcele em até {pricingConfig?.maxInstallments ?? 10}x sem juros! Você escolherá o endereço de entrega e a opção de pagamento na próxima etapa.
               </p>
             </div>
 
