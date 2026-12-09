@@ -129,28 +129,7 @@ export const SaldaoBanner: React.FC<SaldaoBannerProps> = ({
       {/* 4. Conteúdo Principal */}
       <div className="relative z-10 px-4 sm:px-7 lg:px-9 pt-4 sm:pt-5 pb-3.5 sm:pb-4 flex flex-col justify-between gap-3 sm:gap-4 min-h-[250px] lg:min-h-[300px]">
         {/* Botão CTA Flutuante no Topo Direito (Desktop/Tablet) */}
-        <div className="flex items-start justify-between gap-3">
-          {/* Pill ENVIO EXPRESSO */}
-          <div
-            className={`inline-flex items-center gap-2 px-3.5 sm:px-4 py-1.5 rounded-full shadow-lg border border-white/30 ${
-              isOutubroRosa
-                ? 'bg-gradient-to-r from-[#DB2777] via-[#EC4899] to-[#F472B6] shadow-pink-600/35'
-                : 'bg-gradient-to-r from-[#FF5E00] via-[#FF8400] to-[#FFB300] shadow-orange-600/40'
-            }`}
-          >
-            <span className="flex items-center gap-0.5 text-white">
-              <span className="flex flex-col gap-[2px] mr-0.5 opacity-95">
-                <span className="w-2.5 h-[1.5px] bg-white rounded-full" />
-                <span className="w-1.5 h-[1.5px] bg-white rounded-full self-end" />
-                <span className="w-2 h-[1.5px] bg-white rounded-full" />
-              </span>
-              <ShoppingCart className="w-3.5 h-3.5 sm:w-4 sm:h-4 stroke-[2.5]" />
-            </span>
-            <span className="text-[10px] sm:text-xs font-black italic uppercase tracking-wider text-white drop-shadow-xs">
-              ENVIO EXPRESSO
-            </span>
-          </div>
-
+        <div className="hidden sm:flex items-start justify-end">
           {/* Botão CTA Pílula Branca (Topo Direito) */}
           <button
             type="button"
@@ -158,7 +137,7 @@ export const SaldaoBanner: React.FC<SaldaoBannerProps> = ({
               e.stopPropagation();
               if (onViewAll) onViewAll();
             }}
-            className={`hidden sm:inline-flex items-center gap-2.5 px-4 lg:px-5 py-2 rounded-full bg-gradient-to-b from-white to-amber-50/90 hover:from-white hover:to-white text-slate-950 shadow-2xl shadow-black/60 border-2 ${
+            className={`inline-flex items-center gap-2.5 px-4 lg:px-5 py-2 rounded-full bg-gradient-to-b from-white to-amber-50/90 hover:from-white hover:to-white text-slate-950 shadow-2xl shadow-black/60 border-2 ${
               isOutubroRosa ? 'border-pink-200/90' : 'border-amber-200/90'
             } transition-all duration-200 hover:scale-[1.04] active:scale-95 cursor-pointer shrink-0`}
           >
