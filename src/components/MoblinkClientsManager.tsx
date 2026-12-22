@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { useApp } from '../context/AppContext';
 import { UserProfile, Product, CrediarioStatus } from '../types';
 import { NO_PHOTO_SVG } from '../utils/placeholder';
-import { moblinkClientesService, MoblinkContaReceber, getInstallmentAmount } from '../services/moblinkClientesService';
+import { moblinkClientesService, MoblinkContaReceber, getInstallmentAmount, getGroupCarneLabel } from '../services/moblinkClientesService';
 import { collection, getDocs, doc, setDoc } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { 
@@ -203,7 +203,8 @@ export const MoblinkClientsManager: React.FC<MoblinkClientsManagerProps> = ({ is
       [saleKey: string]: { 
         saleKey: string;
         idVenda: string | null;
-        docNum: string; 
+        docNum: string;
+        carneNumber: string | null;
         historico: string; 
         items: MoblinkContaReceber[]; 
         totalVal: number; 
@@ -230,6 +231,7 @@ export const MoblinkClientsManager: React.FC<MoblinkClientsManagerProps> = ({ is
           saleKey,
           idVenda,
           docNum,
+          carneNumber: null,
           historico,
           items: [],
           totalVal: 0,
@@ -259,6 +261,7 @@ export const MoblinkClientsManager: React.FC<MoblinkClientsManagerProps> = ({ is
         const parcB = parseInt(String(b.parcela || 1), 10);
         return parcA - parcB;
       });
+      g.carneNumber = getGroupCarneLabel(g.items);
     });
 
     return Object.values(groupsMap);
@@ -1364,8 +1367,8 @@ export const MoblinkClientsManager: React.FC<MoblinkClientsManagerProps> = ({ is
                                   <div className="space-y-0.5">
                                     <div className="flex items-center space-x-2 flex-wrap gap-y-1">
                                       <span className="font-black text-sm text-slate-100 flex items-center space-x-1.5">
-                                        <span>Venda / Doc #{group.docNum}</span>
-                                        {group.idVenda && group.idVenda !== group.docNum && (
+                                        <span>{group.carneNumber ? `Carnê nº ${group.carneNumber}` : `Venda / Doc #${group.docNum}`}</span>
+                                        {group.idVenda && group.idVenda !== (group.carneNumber || group.docNum) && (
                                           <span className="text-amber-400 font-mono text-xs">(ID Venda: #{group.idVenda})</span>
                                         )}
                                       </span>

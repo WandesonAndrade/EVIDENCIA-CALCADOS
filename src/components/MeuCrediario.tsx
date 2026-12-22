@@ -6,6 +6,8 @@ import {
   MoblinkContaReceber,
   getInstallmentAmount,
   getParcelId,
+  getCarneNumber,
+  getGroupCarneLabel,
 } from '../services/moblinkClientesService';
 import { pixFirestoreService, PixTransacaoFirestore } from '../services/pixFirestoreService';
 import { PixPaymentModal } from './PixPaymentModal';
@@ -91,6 +93,7 @@ type ViewState = 'cpf-form' | 'loading' | 'not-found' | 'invoices';
 
 interface SaleGroup {
   saleKey: string;
+  carneNumber: string | null;
   items: MoblinkContaReceber[];
   totalValue: number;
   totalPending: number;
@@ -271,7 +274,7 @@ export const MeuCrediario: React.FC = () => {
         return !isPaid && amt.isOverdue;
       });
 
-      return { saleKey, items: sorted, totalValue, totalPending, hasOverdue };
+      return { saleKey, carneNumber: getGroupCarneLabel(sorted), items: sorted, totalValue, totalPending, hasOverdue };
     });
   }, [invoices, paidParcelKeys, approvedPixList, installmentDiscountConfig]);
 
@@ -597,7 +600,7 @@ export const MeuCrediario: React.FC = () => {
                           </div>
                           <div>
                             <p className="text-sm font-bold text-slate-900 dark:text-white">
-                              Carnê #{group.saleKey}
+                              {group.carneNumber ? `Carnê nº ${group.carneNumber}` : `Carnê #${group.saleKey}`}
                             </p>
                             <p className="text-xs text-slate-400">
                               {group.items.length} parcela(s) | Total da compra: {formatCurrency(group.totalValue)}
@@ -738,16 +741,18 @@ export const MeuCrediario: React.FC = () => {
                                     <button
                                       type="button"
                                       onClick={() => {
+                                        const carneNum = getCarneNumber(inv) || group.carneNumber;
+                                        const carneLabel = carneNum ? `Carnê nº ${carneNum}` : `Carnê #${group.saleKey}`;
                                         setPixSelectedParcel({
                                           parcelId: String(inv.id || getParcelId(inv) || ''),
                                           saleKey: group.saleKey,
                                           parcNum: String(parcNum),
                                           value: amountInfo.displayAmount,
                                           description: amountInfo.discountApplied
-                                            ? `Parcela ${parcNum} - Carnê #${group.saleKey} (${amountInfo.discountPercentage}% desconto pontualidade)`
+                                            ? `Parcela ${parcNum} - ${carneLabel} (${amountInfo.discountPercentage}% desconto pontualidade)`
                                             : isOverdue && amountInfo.hasPenalty
-                                              ? `Parcela ${parcNum} - Carnê #${group.saleKey} (c/ ${amountInfo.penaltyPercentage}% multa e encargos)`
-                                              : `Parcela ${parcNum} - Carnê #${group.saleKey}`,
+                                              ? `Parcela ${parcNum} - ${carneLabel} (c/ ${amountInfo.penaltyPercentage}% multa e encargos)`
+                                              : `Parcela ${parcNum} - ${carneLabel}`,
                                         });
                                         setPixModalOpen(true);
                                       }}

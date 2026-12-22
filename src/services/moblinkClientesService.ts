@@ -315,6 +315,7 @@ export interface MoblinkContaReceber {
   id_venda?: string | number | null;
   documento?: string | number | null;
   numero_documento?: string | number | null;
+  numero_doc?: string | number | null;
   parcela?: string | number | null;
   nro_parcela?: string | number | null;
   num_parcela?: string | number | null;
@@ -334,6 +335,29 @@ export interface MoblinkContaReceber {
   historico?: string | null;
   historico_origem?: string | null;
   loja?: string | null;
+}
+
+/**
+ * Número do carnê ao qual a parcela pertence (campo `numero_doc` do MobLink ERP)
+ */
+export function getCarneNumber(inv: MoblinkContaReceber): string | null {
+  const raw = inv.numero_doc;
+  if (raw === undefined || raw === null) return null;
+  const value = String(raw).trim();
+  return value === "" ? null : value;
+}
+
+/**
+ * Retorna o(s) número(s) de carnê únicos presentes em um grupo de parcelas para exibição
+ */
+export function getGroupCarneLabel(items: MoblinkContaReceber[]): string | null {
+  const uniqueNumbers = new Set<string>();
+  for (const item of items) {
+    const num = getCarneNumber(item);
+    if (num) uniqueNumbers.add(num);
+  }
+  if (uniqueNumbers.size === 0) return null;
+  return Array.from(uniqueNumbers).join(", ");
 }
 
 /**
