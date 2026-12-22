@@ -11,7 +11,8 @@ import {
   moblinkClientesService, 
   MoblinkContaReceber, 
   getInstallmentAmount, 
-  getParcelId 
+  getParcelId,
+  getCarneNumber
 } from '../services/moblinkClientesService';
 import { pixFirestoreService, PixTransacaoFirestore } from '../services/pixFirestoreService';
 
@@ -39,6 +40,7 @@ export interface OverdueInstallment {
   id: string;
   saleKey: string;
   parcelNum: string;
+  carneNumber?: string | null;
   description: string;
   dueDate: string;
   originalAmount: number;
@@ -114,6 +116,7 @@ export const FinancialDashboard: React.FC = () => {
   const [overdueClientGroups, setOverdueClientGroups] = useState<OverdueClientGroup[]>([]);
   const [expandedClientIds, setExpandedClientIds] = useState<Set<string>>(new Set());
   const [syncStatusMessage, setSyncStatusMessage] = useState<string>('');
+  const [pixLoadError, setPixLoadError] = useState<string | null>(null);
   const [isLoadingOverdue, setIsLoadingOverdue] = useState<boolean>(false);
 
   // ── Load Financial Data ──
@@ -122,26 +125,42 @@ export const FinancialDashboard: React.FC = () => {
     try {
       // 1. Carrega transações Pix diretamente do Firestore (coleção 'pix_transacoes') e da API local
       let pixTxs: any[] = [];
+      setPixLoadError(null);
       try {
         const firestoreDocs = await pixFirestoreService.fetchAllPixTransacoes();
         if (firestoreDocs.length > 0) {
           pixTxs = firestoreDocs;
         } else {
           const res = await fetch('/listar-pix-transacoes');
-          const data = await res.json();
-          if (data.success && Array.isArray(data.transactions)) {
-            pixTxs = data.transactions;
+          const contentType = res.headers.get('content-type') || '';
+          if (res.ok && contentType.includes('application/json')) {
+            const data = await res.json();
+            if (data.success && Array.isArray(data.transactions)) {
+              pixTxs = data.transactions;
+            }
           }
         }
-      } catch {
-        // Fallback local caso offline
+      } catch (pixErr) {
+        console.warn('Falha ao carregar transações Pix recebidas:', pixErr);
+        setPixLoadError('Não foi possível consultar as transações Pix no momento. Tente atualizar novamente.');
       }
 
-      // Recupera preferências de auditoria salvas localmente
+      // Recupera preferências de auditoria salvas localmente e remove eventuais IDs fictícios antigos
       const localAuditRaw = localStorage.getItem('evidencia_pix_audits');
       const localAudits: Record<string, { audited: boolean; auditedAt?: string }> = localAuditRaw
         ? JSON.parse(localAuditRaw)
         : {};
+      const legacyMockIds = ['203599781', '203599782', '203599783'];
+      let cleanedLegacyAudits = false;
+      for (const mockId of legacyMockIds) {
+        if (mockId in localAudits) {
+          delete localAudits[mockId];
+          cleanedLegacyAudits = true;
+        }
+      }
+      if (cleanedLegacyAudits) {
+        localStorage.setItem('evidencia_pix_audits', JSON.stringify(localAudits));
+      }
 
       // Mapeia apenas transações Pix verdadeiramente recebidas/aprovadas pelo Mercado Pago (status === 'approved')
       const approvedPixTxs = pixTxs.filter((t: any) => t.status === 'approved');
@@ -174,54 +193,7 @@ export const FinancialDashboard: React.FC = () => {
         };
       });
 
-      // Se a lista de Pix gerados estiver vazia para demonstração, insere registros ilustrativos para auditoria imediata
-      if (mappedReceived.length === 0) {
-        const mockReceived: ReceivedPayment[] = [
-          {
-            id: 203599781,
-            payment_id: 203599781,
-            clientName: 'Wandeson Andrade',
-            clientCpf: '123.456.789-00',
-            clientEmail: 'wandesonaandrade@gmail.com',
-            parcelDescription: 'Parcela 01/04 – Venda #4375',
-            amount: 92.53,
-            paymentDate: new Date(Date.now() - 3600000).toLocaleDateString('pt-BR') + ' 10:20',
-            method: 'Pix Mercado Pago',
-            audited: Boolean(localAudits['203599781']?.audited),
-            auditedBy: 'Administrador',
-          },
-          {
-            id: 203599782,
-            payment_id: 203599782,
-            clientName: 'Maria Silva Oliveira',
-            clientCpf: '987.654.321-11',
-            clientEmail: 'maria.silva@exemplo.com',
-            parcelDescription: 'Parcela 02/04 – Venda #4120',
-            amount: 145.00,
-            paymentDate: new Date(Date.now() - 86400000).toLocaleDateString('pt-BR') + ' 16:45',
-            method: 'Pix Mercado Pago',
-            audited: true,
-            auditedBy: 'Administrador',
-            auditedAt: '11/08/2026 17:00',
-          },
-          {
-            id: 203599783,
-            payment_id: 203599783,
-            clientName: 'Carlos Eduardo Santos',
-            clientCpf: '456.789.123-22',
-            clientEmail: 'carlos.santos@exemplo.com',
-            parcelDescription: 'Parcela 01/03 – Venda #3988',
-            amount: 78.90,
-            paymentDate: new Date(Date.now() - 172800000).toLocaleDateString('pt-BR') + ' 09:15',
-            method: 'Pix Mercado Pago',
-            audited: Boolean(localAudits['203599783']?.audited),
-            auditedBy: 'Administrador',
-          },
-        ];
-        setReceivedPayments(mockReceived);
-      } else {
-        setReceivedPayments(mappedReceived);
-      }
+      setReceivedPayments(mappedReceived);
 
       // 2. Carrega Clientes com Mensalidades em Atraso (Inadimplentes) Dinamicamente do MobLink ERP
       try {
@@ -279,12 +251,18 @@ export const FinancialDashboard: React.FC = () => {
               if (daysOverdue > 0 || amountInfo.isOverdue) {
                 const saleKey = String(inv.id_venda ?? inv.documento ?? '0');
                 const parcelNum = String(inv.parcela ?? inv.numero_documento ?? inv.nro_parcela ?? inv.num_parcela ?? '1');
-                const desc = String(inv.historico || inv.historico_origem || `Parcela ${parcelNum} – Venda #${saleKey}`);
+                const carneNumber = getCarneNumber(inv);
+                const desc = String(
+                  inv.historico ||
+                  inv.historico_origem ||
+                  (carneNumber ? `Parcela ${parcelNum} – Carnê nº ${carneNumber}` : `Parcela ${parcelNum} – Venda #${saleKey}`)
+                );
 
                 overdueInstallments.push({
                   id: getParcelId(inv),
                   saleKey,
                   parcelNum,
+                  carneNumber,
                   description: desc,
                   dueDate: rawDueDateStr || '',
                   originalAmount: amountInfo.originalAmount,
@@ -426,9 +404,15 @@ export const FinancialDashboard: React.FC = () => {
   ) => {
     const rawPhone = cleanPhone(clientPhone || '88999999999');
     
+    const carneLine =
+      installment.carneNumber && !installment.description.includes(`Carnê nº ${installment.carneNumber}`)
+        ? `📄 Carnê nº *${installment.carneNumber}*\n`
+        : '';
+
     const messageText = `Olá, *${clientName.trim()}*! Tudo bem?\n\n` +
       `Constamos em nosso sistema da *Evidência Calçados* a seguinte mensalidade em aberto referente ao seu crediário:\n\n` +
       `📌 *${installment.description}*\n` +
+      carneLine +
       `📅 Vencimento original: *${formatDate(installment.dueDate)}*\n` +
       `💰 Valor atualizado: *${formatCurrency(installment.displayAmount)}*` +
       (installment.daysOverdue > 0 ? ` (${installment.daysOverdue} dia(s) em atraso)` : '') + `\n\n` +
@@ -447,10 +431,13 @@ export const FinancialDashboard: React.FC = () => {
     const targetList = overdueOnly.length > 0 ? overdueOnly : group.installments;
 
     let itemsText = targetList
-      .map(
-        (inst) =>
-          `• *${inst.description}* — Venc.: *${formatDate(inst.dueDate)}* — Valor: *${formatCurrency(inst.displayAmount)}*`
-      )
+      .map((inst) => {
+        const carneSuffix =
+          inst.carneNumber && !inst.description.includes(`Carnê nº ${inst.carneNumber}`)
+            ? ` (Carnê nº ${inst.carneNumber})`
+            : '';
+        return `• *${inst.description}*${carneSuffix} — Venc.: *${formatDate(inst.dueDate)}* — Valor: *${formatCurrency(inst.displayAmount)}*`;
+      })
       .join('\n');
 
     const messageText = `Olá, *${group.clientName.trim()}*! Tudo bem?\n\n` +
@@ -784,11 +771,24 @@ export const FinancialDashboard: React.FC = () => {
           </div>
 
           {filteredReceived.length === 0 ? (
-            <div className="py-12 text-center space-y-2">
-              <CheckCircle2 className="h-10 w-10 text-slate-400 mx-auto opacity-50" />
-              <p className={`text-sm font-bold ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
-                Nenhum pagamento recebido encontrado no filtro atual.
-              </p>
+            <div className="py-12 text-center space-y-2 px-4">
+              {pixLoadError ? (
+                <>
+                  <AlertTriangle className="h-10 w-10 text-amber-500 mx-auto opacity-80" />
+                  <p className={`text-sm font-bold ${isDark ? 'text-amber-300' : 'text-amber-700'}`}>
+                    {pixLoadError}
+                  </p>
+                </>
+              ) : (
+                <>
+                  <CheckCircle2 className="h-10 w-10 text-slate-400 mx-auto opacity-50" />
+                  <p className={`text-sm font-bold ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
+                    {receivedPayments.length === 0
+                      ? 'Nenhum pagamento Pix aprovado registrado até o momento.'
+                      : 'Nenhum pagamento recebido encontrado no filtro atual.'}
+                  </p>
+                </>
+              )}
             </div>
           ) : (
             <div className="overflow-x-auto">
@@ -1048,10 +1048,15 @@ export const FinancialDashboard: React.FC = () => {
                                         <FileText className="h-4 w-4" />
                                       </span>
                                       <div>
-                                        <div className="flex items-center space-x-2">
+                                        <div className="flex items-center space-x-2 flex-wrap gap-y-1">
                                           <p className={`text-xs font-black ${isDark ? 'text-white' : 'text-slate-900'}`}>
                                             {inst.description}
                                           </p>
+                                          {inst.carneNumber && !inst.description.includes(`Carnê nº ${inst.carneNumber}`) && (
+                                            <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-400 border border-sky-500/30">
+                                              Carnê nº {inst.carneNumber}
+                                            </span>
+                                          )}
                                           {inst.hasPenalty && (
                                             <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-400 border border-rose-500/30" title={`Multa de ${inst.penaltyPercentage || 3}%: ${formatCurrency(inst.penaltyAmount || 0)}`}>
                                               +{inst.penaltyPercentage || 3}% Multa
