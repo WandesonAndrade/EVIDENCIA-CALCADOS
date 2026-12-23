@@ -7,6 +7,7 @@ export const DEFAULT_INSTALLMENT_DISCOUNT_CONFIG: InstallmentDiscountConfig = {
   percentage: 10,
   cutoffHour: '22:00',
   latePenaltyPercentage: 3,
+  latePenaltyGraceDays: 5,
   bannerTitle: 'Desconto de Pontualidade Evidência',
   bannerSubtitle: 'Pague até a data do vencimento e economize na sua parcela!',
   financeWhatsApp: '5599984125572',
@@ -52,10 +53,19 @@ export async function loadInstallmentDiscountConfig(): Promise<InstallmentDiscou
 export async function saveInstallmentDiscountConfig(
   newConfig: InstallmentDiscountConfig
 ): Promise<InstallmentDiscountConfig> {
+  const rawGrace =
+    newConfig.latePenaltyGraceDays !== undefined && newConfig.latePenaltyGraceDays !== null
+      ? Number(newConfig.latePenaltyGraceDays)
+      : 5;
+  const sanitizedGraceDays = Number.isFinite(rawGrace)
+    ? Math.max(0, Math.min(90, Math.floor(rawGrace)))
+    : 5;
+
   const updated: InstallmentDiscountConfig = {
     ...newConfig,
     percentage: Math.max(0, Math.min(100, Number(newConfig.percentage) || 0)),
     latePenaltyPercentage: Math.max(0, Math.min(100, Number(newConfig.latePenaltyPercentage ?? 3))),
+    latePenaltyGraceDays: sanitizedGraceDays,
     cutoffHour: newConfig.cutoffHour || '22:00',
     financeWhatsApp: (newConfig.financeWhatsApp || '5599984125572').replace(/\D/g, ''),
     updatedAt: new Date().toISOString(),

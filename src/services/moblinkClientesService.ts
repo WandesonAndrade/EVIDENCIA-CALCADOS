@@ -408,6 +408,9 @@ export interface InstallmentAmountResult {
   penaltyPercentage: number;
   isPaid: boolean;
   isOverdue: boolean;
+  daysOverdue: number;
+  graceDays: number;
+  isWithinGracePeriod: boolean;
   discountApplied: boolean;
   discountAmount: number;
   discountPercentage: number;
@@ -418,13 +421,20 @@ export interface InstallmentAmountResult {
 
 /**
  * Calcula o valor atualizado da parcela priorizando o campo `saldo_devedor` (com juros/encargos do ERP),
- * somando 3% de multa por atraso quando vencida,
- * e aplicando desconto de pontualidade se elegível (até as 22h do dia do vencimento).
+ * aplicando desconto de pontualidade se elegível (até o horário limite do vencimento),
+ * e somando multa por atraso apenas após o período de carência configurado (padrão 5 dias).
  */
 export function getInstallmentAmount(
   inv: MoblinkContaReceber,
   discountConfig?: InstallmentDiscountConfig
 ): InstallmentAmountResult {
+  const rawGrace =
+    discountConfig?.latePenaltyGraceDays !== undefined &&
+    discountConfig?.latePenaltyGraceDays !== null
+      ? Number(discountConfig.latePenaltyGraceDays)
+      : 5;
+  const graceDays = Number.isFinite(rawGrace) ? Math.max(0, Math.floor(rawGrace)) : 5;
+
   const statusRaw = (inv.situacao || inv.status || "Pendente").toUpperCase();
   const isPaid =
     statusRaw.includes("PAG") ||
@@ -433,14 +443,35 @@ export function getInstallmentAmount(
 
   const rawDueDate = inv.data_vencimento || inv.vencimento;
   let isDatePast = false;
+  let daysOverdue = 0;
   if (rawDueDate && !isPaid) {
     const cleanDate = String(rawDueDate).trim().split('T')[0].split(' ')[0];
-    const match = cleanDate.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-    if (match) {
-      const dueObj = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+    let dueYear = 0;
+    let dueMonth = 0;
+    let dueDay = 0;
+
+    const isoMatch = cleanDate.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    const brMatch = cleanDate.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+    if (isoMatch) {
+      dueYear = Number(isoMatch[1]);
+      dueMonth = Number(isoMatch[2]) - 1;
+      dueDay = Number(isoMatch[3]);
+    } else if (brMatch) {
+      dueDay = Number(brMatch[1]);
+      dueMonth = Number(brMatch[2]) - 1;
+      dueYear = Number(brMatch[3]);
+    }
+
+    if (dueYear && dueDay) {
+      const dueObj = new Date(dueYear, dueMonth, dueDay);
+      dueObj.setHours(0, 0, 0, 0);
       const today = new Date();
       today.setHours(0, 0, 0, 0);
-      isDatePast = dueObj.getTime() < today.getTime();
+      const diffDays = Math.floor((today.getTime() - dueObj.getTime()) / 86_400_000);
+      if (diffDays > 0) {
+        isDatePast = true;
+        daysOverdue = diffDays;
+      }
     }
   }
 
@@ -461,6 +492,9 @@ export function getInstallmentAmount(
       penaltyPercentage: 0,
       isPaid,
       isOverdue: false,
+      daysOverdue: 0,
+      graceDays,
+      isWithinGracePeriod: false,
       discountApplied: false,
       discountAmount: 0,
       discountPercentage: 0,
@@ -483,10 +517,10 @@ export function getInstallmentAmount(
       : explicitJuros;
   const hasInterest = computedInterest > 0.01;
 
-  // Análise de Desconto de Pontualidade
+  // Análise de Desconto de Pontualidade (nunca aplicado se parcela já estiver vencida / em carência)
   const eligibility = checkInstallmentDiscountEligibility(rawDueDate, discountConfig, isPaid);
 
-  if (eligibility.isEligible && discountConfig && discountConfig.percentage > 0) {
+  if (!isOverdue && eligibility.isEligible && discountConfig && discountConfig.percentage > 0) {
     const pct = discountConfig.percentage;
     const baseValue = originalAmount > 0 ? originalAmount : saldoDevedor;
     const discountAmount = Math.round((baseValue * (pct / 100)) * 100) / 100;
@@ -502,6 +536,9 @@ export function getInstallmentAmount(
       penaltyPercentage: 0,
       isPaid,
       isOverdue: false,
+      daysOverdue: 0,
+      graceDays,
+      isWithinGracePeriod: false,
       discountApplied: true,
       discountAmount,
       discountPercentage: pct,
@@ -511,17 +548,21 @@ export function getInstallmentAmount(
     };
   }
 
-  // Parcela vencida: calcular multa por atraso (3% padrão ou valor configurado)
+  // Parcela vencida: segurar apenas a multa do site durante o período de carência
+  // (saldo_devedor / juros do ERP são preservados e desconto não é aplicado)
   const penaltyPct = discountConfig?.latePenaltyPercentage !== undefined
     ? Number(discountConfig.latePenaltyPercentage)
     : 3; // 3% padrão
-  
+
+  const isWithinGracePeriod =
+    isOverdue && graceDays > 0 && daysOverdue > 0 && daysOverdue <= graceDays;
+
   let penaltyAmount = 0;
   let finalOverdueAmount = saldoDevedor;
-  const hasPenalty = isOverdue && penaltyPct > 0;
+  const hasPenalty = isOverdue && !isWithinGracePeriod && penaltyPct > 0;
 
   if (hasPenalty) {
-    // Multa de 3% sobre o valor base/original da parcela
+    // Multa sobre o valor base/original da parcela
     const baseForPenalty = originalAmount > 0 ? originalAmount : saldoDevedor;
     penaltyAmount = Math.round((baseForPenalty * (penaltyPct / 100)) * 100) / 100;
     // Soma multa + saldo devedor do ERP (com juros diários do ERP)
@@ -538,6 +579,9 @@ export function getInstallmentAmount(
     penaltyPercentage: penaltyPct,
     isPaid,
     isOverdue,
+    daysOverdue,
+    graceDays,
+    isWithinGracePeriod,
     discountApplied: false,
     discountAmount: 0,
     discountPercentage: 0,

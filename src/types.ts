@@ -685,6 +685,7 @@ export interface InstallmentDiscountConfig {
   percentage: number; // Porcentagem do desconto (ex: 10 para 10%)
   cutoffHour: string; // Horário limite no dia do vencimento (padrão '22:00')
   latePenaltyPercentage?: number; // Multa por atraso em % (padrão 3 para 3%)
+  latePenaltyGraceDays?: number; // Dias de carência após o vencimento antes de aplicar a multa do site (padrão 5)
   bannerTitle?: string;
   bannerSubtitle?: string;
   financeWhatsApp?: string; // Telefone do financeiro para recebimento de comprovantes (ex: '5599984125572')

@@ -50,6 +50,8 @@ export interface OverdueInstallment {
   hasPenalty?: boolean;
   penaltyAmount?: number;
   penaltyPercentage?: number;
+  isWithinGracePeriod?: boolean;
+  graceDays?: number;
 }
 
 export interface OverdueClientGroup {
@@ -101,7 +103,7 @@ const cleanPhone = (phone?: string) => {
 // ─── Component ───────────────────────────────────────────────────────────────
 
 export const FinancialDashboard: React.FC = () => {
-  const { theme } = useApp();
+  const { theme, installmentDiscountConfig } = useApp();
   const isDark = theme === 'dark';
 
   // ── Tab State ──
@@ -229,7 +231,7 @@ export const FinancialDashboard: React.FC = () => {
               const isPaidInPix = pixFirestoreService.checkIfParcelIsPaidInFirestore(inv, pixTxs);
               if (isPaidInPix) continue;
 
-              const amountInfo = getInstallmentAmount(inv);
+              const amountInfo = getInstallmentAmount(inv, installmentDiscountConfig);
               if (amountInfo.isPaid) continue;
 
               // Calcula data de vencimento e dias de atraso
@@ -272,6 +274,8 @@ export const FinancialDashboard: React.FC = () => {
                   hasPenalty: amountInfo.hasPenalty,
                   penaltyAmount: amountInfo.penaltyAmount,
                   penaltyPercentage: amountInfo.penaltyPercentage,
+                  isWithinGracePeriod: amountInfo.isWithinGracePeriod,
+                  graceDays: amountInfo.graceDays,
                 });
               }
             }
@@ -340,7 +344,7 @@ export const FinancialDashboard: React.FC = () => {
       setLoading(false);
       setRefreshing(false);
     }
-  }, []);
+  }, [installmentDiscountConfig]);
 
   useEffect(() => {
     loadData();
@@ -1055,6 +1059,14 @@ export const FinancialDashboard: React.FC = () => {
                                           {inst.carneNumber && !inst.description.includes(`Carnê nº ${inst.carneNumber}`) && (
                                             <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-400 border border-sky-500/30">
                                               Carnê nº {inst.carneNumber}
+                                            </span>
+                                          )}
+                                          {inst.isWithinGracePeriod && (
+                                            <span
+                                              className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-400 border border-amber-500/30"
+                                              title={`Sem multa do site até ${inst.graceDays} dia(s) após o vencimento`}
+                                            >
+                                              Carência ({inst.daysOverdue}/{inst.graceDays}d)
                                             </span>
                                           )}
                                           {inst.hasPenalty && (

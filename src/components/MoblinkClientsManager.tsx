@@ -100,7 +100,7 @@ export const isBirthdayMatch = (bdayStr?: string | null, filter?: 'Todos' | 'Dia
 };
 
 export const MoblinkClientsManager: React.FC<MoblinkClientsManagerProps> = ({ isDark = true }) => {
-  const { products, addToast: contextAddToast } = useApp();
+  const { products, addToast: contextAddToast, installmentDiscountConfig } = useApp();
 
   const addToast = (title: string, message?: string, type?: 'info' | 'success' | 'error' | 'warning') => {
     if (typeof contextAddToast === 'function') {
@@ -220,7 +220,7 @@ export const MoblinkClientsManager: React.FC<MoblinkClientsManagerProps> = ({ is
       const saleKey = idVenda ? `venda_${idVenda}` : `doc_${docNum}`;
       
       const historico = String(inv.historico || inv.historico_origem || 'Carnê de Loja Evidência');
-      const amountInfo = getInstallmentAmount(inv);
+      const amountInfo = getInstallmentAmount(inv, installmentDiscountConfig);
       const val = amountInfo.originalAmount;
       const currentPayableVal = amountInfo.displayAmount;
       const isPaid = amountInfo.isPaid;
@@ -265,7 +265,7 @@ export const MoblinkClientsManager: React.FC<MoblinkClientsManagerProps> = ({ is
     });
 
     return Object.values(groupsMap);
-  }, [invoices]);
+  }, [invoices, installmentDiscountConfig]);
 
   // Auto-expand sales that have pending/overdue debt or default to expanding the first sale
   useEffect(() => {
@@ -1412,7 +1412,7 @@ export const MoblinkClientsManager: React.FC<MoblinkClientsManagerProps> = ({ is
                                       const parcNum = inv.parcela || `${idx + 1}/${group.items.length}`;
                                       const dtVenc = formatDate(inv.data_vencimento || inv.vencimento);
                                       const dtEmis = formatDate(inv.data_emissao || inv.emissao);
-                                      const amountInfo = getInstallmentAmount(inv);
+                                      const amountInfo = getInstallmentAmount(inv, installmentDiscountConfig);
                                       const isPaid = amountInfo.isPaid;
                                       const isOverdue = amountInfo.isOverdue;
 
@@ -1445,6 +1445,14 @@ export const MoblinkClientsManager: React.FC<MoblinkClientsManagerProps> = ({ is
                                               ) : (
                                                 <span className="px-2 py-0.5 rounded-full text-[9px] font-black uppercase bg-sky-500/25 text-sky-300 border border-sky-500/50">
                                                   A Vencer
+                                                </span>
+                                              )}
+                                              {amountInfo.isWithinGracePeriod && (
+                                                <span
+                                                  className="px-2 py-0.5 rounded-full text-[9px] font-black uppercase bg-amber-500/20 text-amber-300 border border-amber-500/40"
+                                                  title={`Sem multa do site até ${amountInfo.graceDays} dia(s) após o vencimento`}
+                                                >
+                                                  Carência ({amountInfo.daysOverdue}/{amountInfo.graceDays}d)
                                                 </span>
                                               )}
                                               {amountInfo.hasPenalty && (
