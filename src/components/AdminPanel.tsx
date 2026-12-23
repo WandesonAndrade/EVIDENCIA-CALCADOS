@@ -1575,8 +1575,13 @@ export const AdminPanel: React.FC = () => {
         {/* TAB: GESTÃO DO CREDIÁRIO PRÓPRIO UNIFICADA POR ABAS */}
         {activeTab === 'crediario' && <CreditManagement isDark={isDark} />}
 
-        {/* TAB: GESTÃO DE DESCONTOS & BENEFÍCIOS (INDEPENDENTE) */}
-        {activeTab === 'discounts' && <DiscountsManager isDark={isDark} />}
+        {/* TAB: GESTÃO DE DESCONTOS & BENEFÍCIOS (UNIFICADA) */}
+        {activeTab === 'discounts' && (
+          <DiscountsManager
+            isDark={isDark}
+            onNavigateTab={(tab) => handleSelectTab(tab)}
+          />
+        )}
 
 
         {/* TAB: BASE DE CLIENTES & CRM MOBLINK ERP (GESTÃO UNIFICADA) */}
