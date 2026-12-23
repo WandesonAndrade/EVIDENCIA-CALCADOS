@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
-import { getProductPrices } from '../utils/productPricing';
+import { resolveEffectiveProductPrices, resolveLiveProduct, resolvePriceForPaymentMethod } from '../utils/productPricing';
 import { UserProfile, SavedAddress, PaymentStatus } from '../types';
 import { firebaseAuthService } from '../services/firebaseAuthService';
 import { CompleteProfileModal } from './CompleteProfileModal';
@@ -33,7 +33,9 @@ export const CheckoutPage: React.FC = () => {
     setCurrentView,
     createOrder,
     addToast,
-    pricingConfig
+    pricingConfig,
+    saldaoConfig,
+    promotions = []
   } = useApp();
   
   const isDark = theme === 'dark';
@@ -237,7 +239,7 @@ export const CheckoutPage: React.FC = () => {
     }
   };
 
-  const [onlineTab, setOnlineTab] = useState<'pix' | 'credit'>('credit');
+  const [onlineTab, setOnlineTab] = useState<'pix' | 'credit'>('pix');
   const [currentPixPaymentId, setCurrentPixPaymentId] = useState<string | number | undefined>(undefined);
   const [installments, setInstallments] = useState<number>(1);
   const [selectedSellerName, setSelectedSellerName] = useState<string>('Atendimento Direto da Loja');
@@ -260,24 +262,22 @@ export const CheckoutPage: React.FC = () => {
     return null;
   }
 
+  const priceCtx = { pricingConfig, saldaoConfig, promotions };
+
   const getCalculatedPrice = (item: any, pMethod: string) => {
-    const p = item.product;
-    const resolved = getProductPrices(p, pricingConfig);
-    if (pMethod === 'Pix') {
-      return resolved.vista;
-    } else if (pMethod === 'Cartão de Crédito' || pMethod === 'Cartão de Débito') {
-      return resolved.cartao;
-    } else {
-      return resolved.tabela || p.price; // Crediário / Default
-    }
+    const liveProd = resolveLiveProduct(item.product, products);
+    return resolvePriceForPaymentMethod(liveProd, pMethod, priceCtx);
   };
 
   // Preço Base
   const subtotal = cart.reduce((sum, item) => sum + getCalculatedPrice(item, paymentMethod) * item.quantity, 0);
   const originalSubtotal = cart.reduce((sum, item) => {
-    const calcPrice = getCalculatedPrice(item, paymentMethod);
-    const origPrice = item.product.originalPrice && item.product.originalPrice > calcPrice 
-      ? item.product.originalPrice 
+    const liveProd = resolveLiveProduct(item.product, products);
+    const calcPrice = resolvePriceForPaymentMethod(liveProd, paymentMethod, priceCtx);
+    const eff = resolveEffectiveProductPrices(liveProd, priceCtx);
+    const refOriginal = eff.originalPrice ?? eff.tabela;
+    const origPrice = refOriginal && refOriginal > calcPrice
+      ? refOriginal
       : calcPrice;
     return sum + origPrice * item.quantity;
   }, 0);
@@ -313,7 +313,18 @@ export const CheckoutPage: React.FC = () => {
   const cashbackDiscount = isCashbackValid ? Math.min(currentUser.cashbackBalance || 0, activeSubtotal + freightCost) : 0;
   const grandTotal = Math.max(0, activeSubtotal + freightCost - cashbackDiscount);
 
-  const handleConfirmOrder = async (pixPaymentId?: number | string, customPaymentStatus?: PaymentStatus) => {
+  const pixSubtotal = cart.reduce((sum, item) => sum + getCalculatedPrice(item, 'Pix') * item.quantity, 0);
+  const creditSubtotal = cart.reduce((sum, item) => sum + getCalculatedPrice(item, 'Cartão de Crédito') * item.quantity, 0);
+  const pixCashback = isCashbackValid ? Math.min(currentUser.cashbackBalance || 0, pixSubtotal + freightCost) : 0;
+  const creditCashback = isCashbackValid ? Math.min(currentUser.cashbackBalance || 0, creditSubtotal + freightCost) : 0;
+  const pixGrandTotal = Math.max(0, pixSubtotal + freightCost - pixCashback);
+  const creditGrandTotal = Math.max(0, creditSubtotal + freightCost - creditCashback);
+
+  const handleConfirmOrder = async (
+    pixPaymentId?: number | string,
+    customPaymentStatus?: PaymentStatus,
+    approvedInstallments?: number
+  ) => {
     // 0. Bloqueio de entregas para fora de Caxias quando desativadas
     if (isExternalDeliveryBlocked) {
       addToast(
@@ -360,7 +371,7 @@ export const CheckoutPage: React.FC = () => {
       }
     }
 
-    const selectedInstallments = paymentMethod === 'Cartão de Crédito' ? installments : 1;
+    const selectedInstallments = paymentMethod === 'Cartão de Crédito' ? (approvedInstallments || installments) : 1;
 
     const effectiveCep = (activeAddressObj?.cep || checkoutCep || currentUser?.cep || '65600060').replace(/\D/g, '');
     const autoUf = getUfFromCep(effectiveCep);
@@ -836,8 +847,8 @@ export const CheckoutPage: React.FC = () => {
                       externalReference={`ped_${Date.now()}`}
                       isDark={isDark}
                       onActiveTabChange={(tab) => setOnlineTab(tab)}
-                      onPixGenerated={(id) => setCurrentPixPaymentId(id)}
-                      onPaymentApproved={(details) => handleConfirmOrder(details.paymentId, details.status)}
+                      onPixGenerated={(id) => setCurrentPixPaymentId(id || undefined)}
+                      onPaymentApproved={(details) => handleConfirmOrder(details.paymentId, details.status, details.installments)}
                       onPaymentFailed={(err) => console.error("Payment failed", err)}
                     />
                     
@@ -880,32 +891,42 @@ export const CheckoutPage: React.FC = () => {
               </h3>
 
               <div className="space-y-4 max-h-[300px] overflow-y-auto pr-2 mb-6">
-                {cart.map((item) => (
-                  <div key={`${item.product.id}-${item.selectedSize}`} className="flex items-center gap-4 group">
-                    <img src={item.product.images?.[0] || item.product.foto_uri} alt="" className="w-16 h-16 rounded-xl object-cover bg-slate-100 shrink-0" />
-                    <div className="flex-1 min-w-0">
-                      <p className="text-xs font-bold line-clamp-2">{item.product.name}</p>
-                      <p className="text-[10px] text-slate-500 mt-1">Tam: {item.selectedSize !== 0 ? item.selectedSize : 'Único'} | Qtd: {item.quantity}</p>
-                    </div>
-                    <div className="flex flex-col items-end shrink-0">
-                      {item.product.originalPrice && item.product.originalPrice > item.product.price && (
-                        <p className="text-[10px] line-through text-slate-400">
-                          R$ {(item.product.originalPrice * item.quantity).toFixed(2).replace('.', ',')}
+                {cart.map((item) => {
+                  const liveProd = resolveLiveProduct(item.product, products);
+                  const eff = resolveEffectiveProductPrices(liveProd, priceCtx);
+                  const itemUnitPrice = resolvePriceForPaymentMethod(liveProd, paymentMethod, priceCtx);
+                  const refOriginal = eff.originalPrice ?? eff.tabela;
+                  const showOriginal = Boolean(refOriginal && refOriginal > itemUnitPrice);
+
+                  return (
+                    <div key={`${item.product.id}-${item.selectedSize}`} className="flex items-center gap-4 group">
+                      <img src={item.product.images?.[0] || item.product.foto_uri} alt="" className="w-16 h-16 rounded-xl object-cover bg-slate-100 shrink-0" />
+                      <div className="flex-1 min-w-0">
+                        <p className="text-xs font-bold line-clamp-2">{item.product.name}</p>
+                        <p className="text-[10px] text-slate-500 mt-1">Tam: {item.selectedSize !== 0 ? item.selectedSize : 'Único'} | Qtd: {item.quantity}</p>
+                      </div>
+                      <div className="flex flex-col items-end shrink-0">
+                        {showOriginal && (
+                          <p className="text-[10px] line-through text-slate-400">
+                            R$ {(refOriginal * item.quantity).toFixed(2).replace('.', ',')}
+                          </p>
+                        )}
+                        <p className="text-sm font-black whitespace-nowrap">
+                          R$ {(itemUnitPrice * item.quantity).toFixed(2).replace('.', ',')}
                         </p>
-                      )}
-                      <p className="text-sm font-black whitespace-nowrap">R$ {(item.product.price * item.quantity).toFixed(2).replace('.', ',')}</p>
-                      <button
-                        type="button"
-                        onClick={() => removeFromCart(item.product.id, item.selectedSize)}
-                        title="Remover item da compra"
-                        className="mt-1 text-slate-400 hover:text-rose-500 p-1 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors cursor-pointer flex items-center gap-1 text-[10px] font-semibold"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                        <span className="hidden sm:inline">Remover</span>
-                      </button>
+                        <button
+                          type="button"
+                          onClick={() => removeFromCart(item.product.id, item.selectedSize)}
+                          title="Remover item da compra"
+                          className="mt-1 text-slate-400 hover:text-rose-500 p-1 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors cursor-pointer flex items-center gap-1 text-[10px] font-semibold"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span className="hidden sm:inline">Remover</span>
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
 
               <div className="space-y-3 pt-6 border-t border-slate-100 dark:border-white/5 text-sm">
@@ -915,7 +936,7 @@ export const CheckoutPage: React.FC = () => {
                 </div>
                 {totalDiscount > 0 && (
                   <div className="flex justify-between font-medium text-emerald-500">
-                    <span>Descontos Aplicados</span>
+                    <span>Descontos Aplicados ({onlineTab === 'pix' ? 'Pix' : 'Cartão'})</span>
                     <span>- R$ {totalDiscount.toFixed(2).replace('.', ',')}</span>
                   </div>
                 )}
@@ -934,11 +955,31 @@ export const CheckoutPage: React.FC = () => {
                   </div>
                 )}
                 
-                <div className="flex justify-between items-center pt-4 border-t border-slate-100 dark:border-white/5">
-                  <span className="text-base font-semibold text-slate-900 dark:text-white">Total</span>
-                  <span className="text-2xl font-semibold text-emerald-600 dark:text-emerald-400">
-                    R$ {grandTotal.toFixed(2).replace('.', ',')}
-                  </span>
+                <div className="pt-4 border-t border-slate-100 dark:border-white/5 space-y-1">
+                  <div className="flex justify-between items-center">
+                    <div className="flex items-center gap-2">
+                      <span className="text-base font-semibold text-slate-900 dark:text-white">Total</span>
+                      <span
+                        className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-full ${
+                          onlineTab === 'pix'
+                            ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                            : 'bg-blue-500/15 text-blue-600 dark:text-blue-400'
+                        }`}
+                      >
+                        {onlineTab === 'pix' ? 'No Pix' : 'No Cartão'}
+                      </span>
+                    </div>
+                    <span className="text-2xl font-semibold text-emerald-600 dark:text-emerald-400">
+                      R$ {grandTotal.toFixed(2).replace('.', ',')}
+                    </span>
+                  </div>
+                  {Math.abs(creditGrandTotal - pixGrandTotal) > 0.01 && (
+                    <p className="text-[11px] text-right text-slate-500 dark:text-slate-400 font-medium">
+                      {onlineTab === 'pix'
+                        ? `Ou no Cartão: R$ ${creditGrandTotal.toFixed(2).replace('.', ',')} em até ${pricingConfig?.maxInstallments ?? 10}x s/ juros`
+                        : `No Pix à vista: R$ ${pixGrandTotal.toFixed(2).replace('.', ',')}`}
+                    </p>
+                  )}
                 </div>
               </div>
 

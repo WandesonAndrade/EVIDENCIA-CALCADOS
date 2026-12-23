@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
-import { getProductPrices } from '../utils/productPricing';
+import { getProductPrices, resolveEffectiveProductPrices } from '../utils/productPricing';
 import { ShoppingCart, ShoppingBag, MapPin, Star, ChevronRight, ArrowLeft, Shield, Sparkles, Heart, Share2, Check, CreditCard, CheckCircle2, AlertCircle, ArrowRight, Truck, RefreshCw, Package, MessageSquare, Search, Loader2, X, Tag, Store, Layers } from 'lucide-react';
 import { getGradeProdutoById, getProdutoGradesFromApi } from '../services/moblinkGradesService';
 import { getSingleProdutoMoblinkFromApi, sanitizeProductForFirestore, mergeErpSyncWithExistingDbProduct, inferCategoryFromProductName, hasProductValidPhoto, hasProductChanged } from '../services/moblinkProductsService';
@@ -576,37 +576,30 @@ export const ProductDetail: React.FC = () => {
 
   const isFavorite = favorites.includes(p.id);
 
-  // Integração com Saldão de Calçados & Ofertas Promocionais
-  const saldaoCalc = getSaldaoProductPrice(p, saldaoConfig);
-  const applicablePromo = getApplicablePromotion(p, promotions);
+  // Integração unificada (Prioridade: Campanha Promocional > Saldão > Regra Global)
+  const effectivePrices = resolveEffectiveProductPrices(p, {
+    pricingConfig,
+    saldaoConfig,
+    promotions,
+  });
+  const saldaoCalc = {
+    ...effectivePrices.saldaoCalc,
+    isSaldao: effectivePrices.isSaldao,
+  };
+  const applicablePromo = effectivePrices.applicablePromo;
 
-  const isPromoOrSaldaoActive = saldaoCalc.isSaldao || Boolean(applicablePromo);
-  const effectivePromoPrice = saldaoCalc.isSaldao
-    ? saldaoCalc.price
-    : (applicablePromo ? applicablePromo.promoPrice : p.price);
+  const isPromoOrSaldaoActive = effectivePrices.isPromotion || effectivePrices.isSaldao;
+  const effectivePromoPrice = effectivePrices.cartao || p.price;
 
-  const discountPercent = saldaoCalc.isSaldao
-    ? saldaoCalc.discountPercent
-    : applicablePromo
-      ? (applicablePromo.campaign.discountType === 'percentage'
-          ? applicablePromo.campaign.discountValue
-          : Math.round(((applicablePromo.originalPrice - applicablePromo.promoPrice) / applicablePromo.originalPrice) * 100))
-      : (p.originalPrice && p.originalPrice > p.price
-        ? Math.round(((p.originalPrice - p.price) / p.originalPrice) * 100)
+  const discountPercent = effectivePrices.isPromotion || effectivePrices.isSaldao
+    ? effectivePrices.discountPercentVista
+    : (effectivePrices.originalPrice && effectivePrices.originalPrice > effectivePrices.cartao
+        ? Math.round(((effectivePrices.originalPrice - effectivePrices.cartao) / effectivePrices.originalPrice) * 100)
         : 0);
 
   const resolvedProductPrices = getProductPrices(p, pricingConfig);
-  const precoVistaCalculado = saldaoCalc.isSaldao
-    ? saldaoCalc.priceVista
-    : applicablePromo
-      ? (applicablePromo.priceVista ?? applicablePromo.promoPrice)
-      : resolvedProductPrices.vista;
-
-  const precoCartaoCalculado = saldaoCalc.isSaldao
-    ? saldaoCalc.pricePrazo
-    : applicablePromo
-      ? (applicablePromo.pricePrazo ?? applicablePromo.promoPrice)
-      : resolvedProductPrices.cartao;
+  const precoVistaCalculado = effectivePrices.vista;
+  const precoCartaoCalculado = effectivePrices.cartao;
 
   const relatedProducts = React.useMemo(() => {
     if (!products || products.length === 0 || !p) return [];
@@ -1199,9 +1192,9 @@ export const ProductDetail: React.FC = () => {
                 )}
               </div>
 
-              {((saldaoCalc.isSaldao && typeof saldaoCalc.originalPrice === 'number') || (p.originalPrice && p.originalPrice > p.price)) && (
+              {effectivePrices.originalPrice && effectivePrices.originalPrice > precoVistaCalculado && (
                 <div className="text-xs line-through text-[#52708F]">
-                  De: R$ {((saldaoCalc.isSaldao ? saldaoCalc.originalPrice : p.originalPrice) || 0).toFixed(2).replace('.', ',')}
+                  De: R$ {effectivePrices.originalPrice.toFixed(2).replace('.', ',')}
                 </div>
               )}
 

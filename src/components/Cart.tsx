@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
-import { getProductPrices } from '../utils/productPricing';
+import { resolveEffectiveProductPrices, resolveLiveProduct } from '../utils/productPricing';
 import { 
   Trash2, MessageSquare, ArrowLeft, ShoppingBag, CreditCard, 
   Zap, ShieldCheck, MapPin, Truck, CheckCircle2, Info
@@ -23,19 +23,27 @@ export const Cart: React.FC = () => {
     products,
     setSelectedProduct,
     theme,
-    pricingConfig
+    pricingConfig,
+    saldaoConfig,
+    promotions = []
   } = useApp();
 
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
 
   const isDark = theme === 'dark';
+  const priceCtx = { pricingConfig, saldaoConfig, promotions };
+
+  const getEffectivePrices = (p: any) => {
+    const liveProd = resolveLiveProduct(p, products);
+    return resolveEffectiveProductPrices(liveProd, priceCtx);
+  };
   
   const getPixPrice = (p: any) => {
-    return getProductPrices(p, pricingConfig).vista;
+    return getEffectivePrices(p).vista;
   };
   
   const getCartaoPrice = (p: any) => {
-    return getProductPrices(p, pricingConfig).cartao;
+    return getEffectivePrices(p).cartao;
   };
 
   const getActiveDisplayPrice = (p: any) => {
@@ -44,10 +52,13 @@ export const Cart: React.FC = () => {
 
   // Freight calculation rules for Caxias - MA
   const subtotal = cart.reduce((sum, item) => sum + getActiveDisplayPrice(item.product) * item.quantity, 0);
+  const cartaoSubtotal = cart.reduce((sum, item) => sum + getCartaoPrice(item.product) * item.quantity, 0);
   const originalSubtotal = cart.reduce((sum, item) => {
-    const activePrice = getActiveDisplayPrice(item.product);
-    const origPrice = item.product.originalPrice && item.product.originalPrice > activePrice 
-      ? item.product.originalPrice 
+    const eff = getEffectivePrices(item.product);
+    const activePrice = eff.vista;
+    const refOriginal = eff.originalPrice ?? eff.tabela;
+    const origPrice = refOriginal && refOriginal > activePrice
+      ? refOriginal
       : activePrice;
     return sum + origPrice * item.quantity;
   }, 0);
@@ -232,44 +243,57 @@ export const Cart: React.FC = () => {
                   </div>
 
                   {/* Price & Delete Action */}
-                  <div className="text-right space-y-2.5">
-                    <div className="flex flex-col items-end">
-                      {item.product.originalPrice && item.product.originalPrice > getActiveDisplayPrice(item.product) && (
-                        <p className={`text-xs line-through mb-0.5 ${isDark ? 'text-slate-500' : 'text-slate-400'}`}>
-                          De: R$ {(item.product.originalPrice * item.quantity).toFixed(2).replace('.', ',')}
-                        </p>
-                      )}
-                      <p className={`text-base font-black flex items-baseline gap-1 ${isDark ? 'text-emerald-400' : 'text-emerald-600'}`}>
-                        R$ {(getPixPrice(item.product) * item.quantity).toFixed(2).replace('.', ',')}
-                        <span className="text-[10px] font-bold uppercase">À Vista</span>
-                      </p>
-                      <p className={`text-xs font-semibold mt-0.5 ${isDark ? 'text-amber-400' : 'text-slate-900'}`}>
-                        Cartão: R$ {(getCartaoPrice(item.product) * item.quantity).toFixed(2).replace('.', ',')}
-                      </p>
-                      {item.product.originalPrice && item.product.originalPrice > getActiveDisplayPrice(item.product) && (
-                        <p className="text-[10px] font-bold text-emerald-500 bg-emerald-500/10 px-1.5 py-0.5 rounded uppercase mt-1">
-                          -{Math.round(((item.product.originalPrice - getActiveDisplayPrice(item.product)) / item.product.originalPrice) * 100)}% OFF
-                        </p>
-                      )}
-                    </div>
-                    <motion.button
-                      whileTap={{ scale: 0.8 }}
-                      onClick={(e) => {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        console.log("Deletando item:", item.product.id, item.selectedSize);
-                        removeFromCart(item.product.id, item.selectedSize);
-                      }}
-                      className={`p-2 rounded-xl border transition-all cursor-pointer ${
-                        isDark
-                          ? 'border-slate-800 text-slate-500 hover:text-rose-400 hover:bg-rose-500/10'
-                          : 'border-slate-200 text-slate-400 hover:text-rose-600 hover:bg-rose-50'
-                      }`}
-                      title="Remover item"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </motion.button>
-                  </div>
+                  {(() => {
+                    const eff = getEffectivePrices(item.product);
+                    const pixUnit = eff.vista;
+                    const cartaoUnit = eff.cartao;
+                    const refOriginal = eff.originalPrice ?? eff.tabela;
+                    const hasItemDiscount = Boolean(refOriginal && refOriginal > pixUnit);
+                    const discountPct = hasItemDiscount
+                      ? Math.round(((refOriginal - pixUnit) / refOriginal) * 100)
+                      : 0;
+
+                    return (
+                      <div className="text-right space-y-2.5">
+                        <div className="flex flex-col items-end">
+                          {hasItemDiscount && (
+                            <p className={`text-xs line-through mb-0.5 ${isDark ? 'text-slate-500' : 'text-slate-400'}`}>
+                              De: R$ {(refOriginal * item.quantity).toFixed(2).replace('.', ',')}
+                            </p>
+                          )}
+                          <p className={`text-base font-black flex items-baseline gap-1 ${isDark ? 'text-emerald-400' : 'text-emerald-600'}`}>
+                            R$ {(pixUnit * item.quantity).toFixed(2).replace('.', ',')}
+                            <span className="text-[10px] font-bold uppercase">À Vista</span>
+                          </p>
+                          <p className={`text-xs font-semibold mt-0.5 ${isDark ? 'text-amber-400' : 'text-slate-900'}`}>
+                            Cartão: R$ {(cartaoUnit * item.quantity).toFixed(2).replace('.', ',')}
+                          </p>
+                          {hasItemDiscount && discountPct > 0 && (
+                            <p className="text-[10px] font-bold text-emerald-500 bg-emerald-500/10 px-1.5 py-0.5 rounded uppercase mt-1">
+                              -{discountPct}% OFF
+                            </p>
+                          )}
+                        </div>
+                        <motion.button
+                          whileTap={{ scale: 0.8 }}
+                          onClick={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            console.log("Deletando item:", item.product.id, item.selectedSize);
+                            removeFromCart(item.product.id, item.selectedSize);
+                          }}
+                          className={`p-2 rounded-xl border transition-all cursor-pointer ${
+                            isDark
+                              ? 'border-slate-800 text-slate-500 hover:text-rose-400 hover:bg-rose-500/10'
+                              : 'border-slate-200 text-slate-400 hover:text-rose-600 hover:bg-rose-50'
+                          }`}
+                          title="Remover item"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </motion.button>
+                      </div>
+                    );
+                  })()}
                 </motion.div>
               ))}
             </AnimatePresence>
@@ -313,17 +337,27 @@ export const Cart: React.FC = () => {
               )}
 
               <div className="flex justify-between items-center">
-                <span>Entrega Caxias Urbana</span>
-                <span className={`text-[11px] font-bold ${isFreeFreight ? 'text-emerald-500' : isDark ? 'text-slate-200' : 'text-slate-900'}`}>
-                  {isFreeFreight ? 'GRÁTIS' : 'R$ 10,00'}
+                <span>Frete</span>
+                <span className={`text-[11px] font-bold ${isFreeFreight ? 'text-emerald-500' : isDark ? 'text-slate-300' : 'text-slate-600'}`}>
+                  {isFreeFreight ? 'GRÁTIS (Caxias)' : 'Calculado no checkout'}
                 </span>
               </div>
 
-              <div className={`flex justify-between text-base font-black border-t pt-4 ${
-                isDark ? 'text-amber-400 border-slate-800' : 'text-slate-900 border-slate-200'
-              }`}>
-                <span>Total a Pagar</span>
-                <span>R$ {subtotal.toFixed(2).replace('.', ',')}</span>
+              <div className={`border-t pt-4 space-y-1 ${isDark ? 'border-slate-800' : 'border-slate-200'}`}>
+                <div className={`flex justify-between text-base font-black ${
+                  isDark ? 'text-amber-400' : 'text-slate-900'
+                }`}>
+                  <span>Subtotal no Pix</span>
+                  <span className="text-emerald-500">R$ {subtotal.toFixed(2).replace('.', ',')}</span>
+                </div>
+                {Math.abs(cartaoSubtotal - subtotal) > 0.01 && (
+                  <div className="flex justify-between text-[11px] font-semibold">
+                    <span>No Cartão (até {pricingConfig?.maxInstallments ?? 10}x s/ juros)</span>
+                    <span className={isDark ? 'text-slate-200' : 'text-slate-700'}>
+                      R$ {cartaoSubtotal.toFixed(2).replace('.', ',')}
+                    </span>
+                  </div>
+                )}
               </div>
             </div>
 
@@ -407,7 +441,7 @@ export const Cart: React.FC = () => {
                 <div className="space-y-1">
                   <span className={`text-[9px] font-bold uppercase tracking-wider ${isDark ? 'text-amber-400' : 'text-slate-500'}`}>{normalizeCategoryName(p.category)}</span>
                   <h4 className={`text-xs font-bold line-clamp-1 ${isDark ? 'text-slate-100' : 'text-slate-900'}`}>{p.name}</h4>
-                  <p className={`text-sm font-black ${isDark ? 'text-amber-400' : 'text-slate-900'}`}>R$ {p.price.toFixed(2).replace('.', ',')}</p>
+                  <p className={`text-sm font-black ${isDark ? 'text-amber-400' : 'text-slate-900'}`}>R$ {getPixPrice(p).toFixed(2).replace('.', ',')}</p>
                 </div>
               </motion.div>
             ))}

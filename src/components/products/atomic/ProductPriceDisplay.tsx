@@ -1,9 +1,7 @@
 import React from 'react';
 import { PricingConfig, Product } from '../../../types';
 import { useApp } from '../../../context/AppContext';
-import { getSaldaoProductPrice } from '../../../services/saldaoService';
-import { getApplicablePromotion } from '../../../services/promotionsService';
-import { getProductPrices } from '../../../utils/productPricing';
+import { resolveEffectiveProductPrices } from '../../../utils/productPricing';
 
 export interface ProductPriceDisplayProps {
   product: Product;
@@ -18,39 +16,23 @@ export function calculateProductPriceDetails(
   promotions: any[] = [],
   pricingConfig?: PricingConfig | null
 ) {
-  const saldaoCalc = getSaldaoProductPrice(product, saldaoConfig);
-  const applicablePromo = getApplicablePromotion(product, promotions);
-  const resolvedPrices = getProductPrices(product, pricingConfig);
+  const effective = resolveEffectiveProductPrices(product, {
+    pricingConfig,
+    saldaoConfig,
+    promotions,
+  });
 
-  let mainPrice = saldaoCalc.isSaldao ? saldaoCalc.pricePrazo : (resolvedPrices.cartao || product.price || 0);
-  let originalPrice = saldaoCalc.isSaldao
-    ? saldaoCalc.originalPrice
-    : product.originalPrice && product.originalPrice > product.price
-      ? product.originalPrice
-      : null;
-
-  if (!saldaoCalc.isSaldao && applicablePromo) {
-    mainPrice = applicablePromo.pricePrazo ?? applicablePromo.promoPrice ?? mainPrice;
-    originalPrice = applicablePromo.originalPrice;
-  }
-
-  const discountPercent = saldaoCalc.isSaldao
-    ? saldaoCalc.discountPercentVista
-    : applicablePromo
-      ? (applicablePromo.campaign.discountType === 'percentage'
-          ? (applicablePromo.campaign.discountValueVista ?? applicablePromo.campaign.discountValue)
-          : (originalPrice ? Math.round(((originalPrice - (applicablePromo.priceVista ?? mainPrice)) / originalPrice) * 100) : 0))
-      : originalPrice
+  const mainPrice = effective.cartao || product.price || 0;
+  const originalPrice = effective.originalPrice;
+  const discountPercent = effective.isPromotion || effective.isSaldao
+    ? effective.discountPercentVista
+    : (originalPrice && originalPrice > mainPrice
         ? Math.round(((originalPrice - mainPrice) / originalPrice) * 100)
-        : 0;
+        : 0);
 
-  const rawPix = saldaoCalc.isSaldao
-    ? (saldaoCalc.priceVista ?? mainPrice)
-    : applicablePromo
-      ? (applicablePromo.priceVista ?? mainPrice)
-      : resolvedPrices.vista;
+  const rawPix = effective.vista;
   const pixPrice = (rawPix || 0).toFixed(2).replace('.', ',');
-  const parcelas = resolvedPrices.maxInstallments || 10;
+  const parcelas = effective.maxInstallments || 10;
   const valorParcela = ((mainPrice || 0) / parcelas).toFixed(2).replace('.', ',');
 
   return {
@@ -61,10 +43,11 @@ export function calculateProductPriceDetails(
     pixPrice,
     parcelas,
     valorParcela,
-    vistaDiscountPercent: resolvedPrices.vistaDiscountPercent,
-    isSaldao: saldaoCalc.isSaldao,
-    saldaoCalc,
-    applicablePromo,
+    vistaDiscountPercent: effective.vistaDiscountPercent,
+    isSaldao: effective.isSaldao,
+    isPromotion: effective.isPromotion,
+    saldaoCalc: effective.saldaoCalc,
+    applicablePromo: effective.applicablePromo,
   };
 }
 

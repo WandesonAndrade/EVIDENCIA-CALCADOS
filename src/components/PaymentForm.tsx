@@ -21,6 +21,7 @@ import {
   bankMigrationService
 } from '../services/payment';
 import { pixPaymentService } from '../services/pixPaymentService';
+import { useApp } from '../context/AppContext';
 
 interface PaymentFormProps {
   grandTotal: number;
@@ -29,6 +30,7 @@ interface PaymentFormProps {
   cpfCliente?: string;
   externalReference?: string;
   isDark?: boolean;
+  maxInstallments?: number;
   onPaymentApproved: (details: { method: string; paymentId: string | number; installments?: number; status?: 'Confirmado' | 'Em Análise' }) => void;
   onPaymentFailed?: (errorMsg: string) => void;
   onActiveTabChange?: (tab: 'pix' | 'credit') => void;
@@ -44,12 +46,13 @@ export const PaymentForm: React.FC<PaymentFormProps> = ({
   cpfCliente,
   externalReference,
   isDark = true,
+  maxInstallments: maxInstallmentsProp,
   onPaymentApproved,
   onPaymentFailed,
   onActiveTabChange,
   onPixGenerated,
 }) => {
-  const [activeTab, setActiveTab] = useState<TabType>('credit');
+  const [activeTab, setActiveTab] = useState<TabType>('pix');
 
   useEffect(() => {
     if (onActiveTabChange) {
@@ -75,9 +78,11 @@ export const PaymentForm: React.FC<PaymentFormProps> = ({
   const [pixQrCode, setPixQrCode] = useState<string | null>(null);
   const [pixQrCodeBase64, setPixQrCodeBase64] = useState<string | null>(null);
   const [pixPaymentId, setPixPaymentId] = useState<string | number | null>(null);
+  const [pixGeneratedAmount, setPixGeneratedAmount] = useState<number | null>(null);
   const [copiedPix, setCopiedPix] = useState(false);
   const [isGeneratingPix, setIsGeneratingPix] = useState(false);
   const pixApprovedRef = useRef(false);
+  const pixRequestSeqRef = useRef(0);
   const isTestMode = Boolean((import.meta.env.VITE_MERCADO_PAGO_PUBLIC_KEY || '').startsWith('TEST-'));
 
   // Formatação do Número do Cartão (0000 0000 0000 0000)
@@ -116,9 +121,15 @@ export const PaymentForm: React.FC<PaymentFormProps> = ({
     setHolderCpf(formatted);
   };
 
-  // Opções de Parcelamento de 1x a 10x sem juros
+  const { pricingConfig } = useApp();
+  const maxInstallments = Math.max(
+    1,
+    Math.min(12, Math.round(maxInstallmentsProp ?? pricingConfig?.maxInstallments ?? 10))
+  );
+
+  // Opções de Parcelamento dinâmicas conforme configuração global (1x até maxInstallments)
   const installmentOptions = useMemo(() => {
-    return Array.from({ length: 10 }, (_, i) => {
+    return Array.from({ length: maxInstallments }, (_, i) => {
       const count = i + 1;
       const value = grandTotal / count;
       return {
@@ -129,35 +140,52 @@ export const PaymentForm: React.FC<PaymentFormProps> = ({
           : `${count}x de R$ ${value.toFixed(2).replace('.', ',')} sem juros`,
       };
     });
-  }, [grandTotal]);
+  }, [grandTotal, maxInstallments]);
 
-  // Gera o Pix caso a aba selecionada seja Pix
-  const handleGeneratePix = async () => {
+  useEffect(() => {
+    if (installments > maxInstallments) {
+      setInstallments(maxInstallments);
+    }
+  }, [installments, maxInstallments]);
+
+  // Gera o Pix caso a aba selecionada seja Pix, protegido contra race condition
+  const handleGeneratePix = async (targetAmount = grandTotal, forceNew = false) => {
+    const normalizedAmount = Number(Number(targetAmount || 0).toFixed(2));
+    if (normalizedAmount <= 0) return;
+
+    const reqSeq = ++pixRequestSeqRef.current;
     setIsGeneratingPix(true);
     setErrorMessage('');
     try {
       const idempotencyKey = `pix-form-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
       const res = await paymentProcessor.criarPagamento({
-        valor: grandTotal,
+        valor: normalizedAmount,
         descricao: 'Compra Evidência Calçados',
         emailCliente,
         nomeCliente: cardName || nomeCliente,
         cpfCliente: holderCpf || cpfCliente,
-        externalReference: externalReference || `ped_${Date.now()}`,
+        externalReference: `${externalReference || `ped_${Date.now()}`}_${Math.round(normalizedAmount * 100)}`,
+        forceNew,
         idempotencyKey,
       });
+
+      // Descarta resposta obsoleta se o valor ou a aba mudou enquanto a requisição estava em voo
+      if (reqSeq !== pixRequestSeqRef.current) {
+        return;
+      }
 
       if (res.success && res.qrCode) {
         setPixQrCode(res.qrCode);
         setPixQrCodeBase64(res.qrCodeBase64 || null);
         setPixPaymentId(res.paymentId);
+        setPixGeneratedAmount(normalizedAmount);
         onPixGenerated?.(res.paymentId);
 
         bankMigrationService.recordTransaction({
           orderId: externalReference || `ped_${Date.now()}`,
           paymentId: res.paymentId,
           provider: res.provider || 'Mercado Pago',
-          amount: grandTotal,
+          amount: normalizedAmount,
           method: 'pix',
           status: 'pending',
           idempotencyKey,
@@ -166,17 +194,52 @@ export const PaymentForm: React.FC<PaymentFormProps> = ({
         setErrorMessage(res.message || 'Não foi possível gerar o QR Code Pix.');
       }
     } catch (err: any) {
+      if (reqSeq !== pixRequestSeqRef.current) return;
       setErrorMessage(err.message || 'Falha ao conectar com o serviço de Pix.');
     } finally {
-      setIsGeneratingPix(false);
+      if (reqSeq === pixRequestSeqRef.current) {
+        setIsGeneratingPix(false);
+      }
     }
   };
 
+  // Mantém o QR Code Pix sempre sincronizado com o grandTotal atual (com debounce curto para troca de frete/retirada)
   useEffect(() => {
-    if (activeTab === 'pix' && !pixQrCode) {
-      handleGeneratePix();
+    if (activeTab !== 'pix') {
+      return;
     }
-  }, [activeTab]);
+
+    const normalizedTotal = Number(Number(grandTotal || 0).toFixed(2));
+    if (normalizedTotal <= 0) return;
+
+    const alreadyMatches =
+      Boolean(pixQrCode) &&
+      pixGeneratedAmount !== null &&
+      Math.abs(pixGeneratedAmount - normalizedTotal) <= 0.009;
+
+    if (alreadyMatches) {
+      return;
+    }
+
+    // Invalida imediatamente qualquer QR anterior ou requisição em andamento com valor antigo
+    pixRequestSeqRef.current += 1;
+    const wasPreviousAmountDifferent =
+      pixGeneratedAmount !== null && Math.abs(pixGeneratedAmount - normalizedTotal) > 0.009;
+
+    if (pixQrCode || pixGeneratedAmount !== null) {
+      setPixQrCode(null);
+      setPixQrCodeBase64(null);
+      setPixPaymentId(null);
+      setPixGeneratedAmount(null);
+      onPixGenerated?.('');
+    }
+
+    const timer = setTimeout(() => {
+      handleGeneratePix(normalizedTotal, wasPreviousAmountDifferent);
+    }, 350);
+
+    return () => clearTimeout(timer);
+  }, [activeTab, grandTotal]);
 
   // Único caminho de aprovação Pix: só conclui o pedido após o Mercado Pago confirmar 'approved'
   const confirmPixApproved = (paymentId: string | number) => {
@@ -339,19 +402,6 @@ export const PaymentForm: React.FC<PaymentFormProps> = ({
       <div className="grid grid-cols-2 gap-2 p-1.5 mb-5 rounded-xl bg-slate-100 dark:bg-white/5 border border-slate-200 dark:border-white/5">
         <button
           type="button"
-          onClick={() => setActiveTab('credit')}
-          className={`py-2.5 px-3 rounded-lg text-xs font-semibold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
-            activeTab === 'credit'
-              ? 'bg-white dark:bg-emerald-600 text-slate-900 dark:text-white shadow-sm'
-              : 'text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-white'
-          }`}
-        >
-          <CreditCard className="h-4 w-4" />
-          <span>Cartão de Crédito</span>
-        </button>
-
-        <button
-          type="button"
           onClick={() => setActiveTab('pix')}
           className={`py-2.5 px-3 rounded-lg text-xs font-semibold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
             activeTab === 'pix'
@@ -361,6 +411,19 @@ export const PaymentForm: React.FC<PaymentFormProps> = ({
         >
           <QrCode className="h-4 w-4" />
           <span>Pix Instantâneo</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('credit')}
+          className={`py-2.5 px-3 rounded-lg text-xs font-semibold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+            activeTab === 'credit'
+              ? 'bg-white dark:bg-emerald-600 text-slate-900 dark:text-white shadow-sm'
+              : 'text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-white'
+          }`}
+        >
+          <CreditCard className="h-4 w-4" />
+          <span>Cartão de Crédito</span>
         </button>
       </div>
 
@@ -551,7 +614,12 @@ export const PaymentForm: React.FC<PaymentFormProps> = ({
               )}
 
               <div className="space-y-1">
-                <p className="text-xs font-bold text-slate-300">Escaneie o QR Code ou Copie a Chave Pix abaixo:</p>
+                {pixGeneratedAmount !== null && (
+                  <p className="text-sm font-black text-emerald-600 dark:text-emerald-400">
+                    Valor deste Pix: R$ {pixGeneratedAmount.toFixed(2).replace('.', ',')}
+                  </p>
+                )}
+                <p className="text-xs font-bold text-slate-600 dark:text-slate-300">Escaneie o QR Code ou Copie a Chave Pix abaixo:</p>
                 <p role="status" className="text-[11px] text-emerald-400 font-medium flex items-center justify-center gap-1">
                   <Loader2 className="h-3 w-3 animate-spin text-emerald-400" />
                   <span>Aguardando confirmação do pagamento</span>

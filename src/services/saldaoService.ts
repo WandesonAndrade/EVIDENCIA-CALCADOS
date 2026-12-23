@@ -1,5 +1,6 @@
 import { Product, SaldaoConfig } from '../types';
 import { isNonFootwearProduct } from './moblinkProductsService';
+import { getProductTotalStock } from './promotionsService';
 import { db } from '../lib/firebase';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
 
@@ -94,13 +95,8 @@ export function isSaldaoProduct(product: Product, config: SaldaoConfig): boolean
   // Deve ser um calçado (não bolsa, cinto, viagem, confecção, etc.)
   if (isNonFootwearProduct(product)) return false;
 
-  // Verifica o estoque total disponível do produto
-  const totalStock = Number(
-    product.stock ?? 
-    product.saldo_loja ?? 
-    product.moblinkStock ?? 
-    (product.stockBySize ? Object.values(product.stockBySize).reduce((a, b) => a + Number(b), 0) : 0)
-  );
+  // Verifica o estoque total disponível do produto (mesma regra das campanhas promocionais)
+  const totalStock = getProductTotalStock(product);
 
   // Deve ter estoque baixo registrado (maior que zero e menor ou igual ao limite configurado pelo admin)
   if (totalStock <= 0 || totalStock > config.maxStock) {

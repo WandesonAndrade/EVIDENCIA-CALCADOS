@@ -229,6 +229,7 @@ export const CategoryPage: React.FC = () => {
     setSelectedCategory,
     saldaoConfig,
     promotions = [],
+    pricingConfig,
     storeTheme,
     storeThemeTokens,
   } = useApp();
@@ -695,8 +696,8 @@ export const CategoryPage: React.FC = () => {
         }
       }
 
-      // Calcula preço efetivo e status promocional (Saldão + Campanhas Ativas + Promoção Direta)
-      const priceDetails = calculateProductPriceDetails(prod, saldaoConfig, promotions);
+      // Calcula preço efetivo e status promocional (Campanhas Ativas > Saldão > Regra Global)
+      const priceDetails = calculateProductPriceDetails(prod, saldaoConfig, promotions, pricingConfig);
       const isPromoProduct =
         priceDetails.isSaldao ||
         Boolean(priceDetails.applicablePromo) ||
@@ -723,22 +724,22 @@ export const CategoryPage: React.FC = () => {
     if (sortBy === 'price-asc') {
       return [...items].sort(
         (a, b) =>
-          calculateProductPriceDetails(a, saldaoConfig, promotions).mainPrice -
-          calculateProductPriceDetails(b, saldaoConfig, promotions).mainPrice
+          calculateProductPriceDetails(a, saldaoConfig, promotions, pricingConfig).mainPrice -
+          calculateProductPriceDetails(b, saldaoConfig, promotions, pricingConfig).mainPrice
       );
     }
     if (sortBy === 'price-desc') {
       return [...items].sort(
         (a, b) =>
-          calculateProductPriceDetails(b, saldaoConfig, promotions).mainPrice -
-          calculateProductPriceDetails(a, saldaoConfig, promotions).mainPrice
+          calculateProductPriceDetails(b, saldaoConfig, promotions, pricingConfig).mainPrice -
+          calculateProductPriceDetails(a, saldaoConfig, promotions, pricingConfig).mainPrice
       );
     }
     if (sortBy === 'launches') {
       return [...items].sort((a, b) => (b.newArrival ? 1 : 0) - (a.newArrival ? 1 : 0));
     }
     return items;
-  }, [baseCategoryItems, selectedBrands, selectedSizes, priceRange, onlySale, sortBy, saldaoConfig, promotions]);
+  }, [baseCategoryItems, selectedBrands, selectedSizes, priceRange, onlySale, sortBy, saldaoConfig, promotions, pricingConfig]);
 
   const saldaoItems = useMemo(() => {
     return filteredItems.filter(prod => isSaldaoProduct(prod, saldaoConfig));
@@ -772,10 +773,10 @@ export const CategoryPage: React.FC = () => {
   const offersItems = useMemo(
     () =>
       baseCategoryItems.filter(prod => {
-        const details = calculateProductPriceDetails(prod, saldaoConfig, promotions);
+        const details = calculateProductPriceDetails(prod, saldaoConfig, promotions, pricingConfig);
         return details.isSaldao || Boolean(details.applicablePromo) || Boolean(prod.onSale) || details.discountPercent > 0;
       }),
-    [baseCategoryItems, saldaoConfig, promotions]
+    [baseCategoryItems, saldaoConfig, promotions, pricingConfig]
   );
   const maxIndex = Math.max(0, offersItems.length - cardsPerPage);
   const finalActiveIndex = Math.min(activeIndex, maxIndex);

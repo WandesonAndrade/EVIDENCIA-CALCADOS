@@ -1,8 +1,7 @@
 import React from "react";
 import { Product } from "../../../types";
 import { useApp } from "../../../context/AppContext";
-import { getSaldaoProductPrice } from "../../../services/saldaoService";
-import { getApplicablePromotion } from "../../../services/promotionsService";
+import { resolveEffectiveProductPrices } from "../../../utils/productPricing";
 import { Sparkles, Layers, Tag } from "lucide-react";
 
 export interface ProductBadgesProps {
@@ -16,34 +15,22 @@ export const ProductBadges: React.FC<ProductBadgesProps> = ({
   position = "corner",
   showErpInfo = false,
 }) => {
-  const { saldaoConfig, promotions = [], storeThemeTokens } = useApp();
+  const { saldaoConfig, promotions = [], storeThemeTokens, pricingConfig } = useApp();
   const cardTokens = storeThemeTokens.cards;
-  const saldaoCalc = getSaldaoProductPrice(product, saldaoConfig);
-  const applicablePromo = getApplicablePromotion(product, promotions);
+  const effective = resolveEffectiveProductPrices(product, {
+    pricingConfig,
+    saldaoConfig,
+    promotions,
+  });
+  const saldaoCalc = effective.saldaoCalc;
+  const isSaldaoActive = effective.isSaldao;
+  const applicablePromo = effective.applicablePromo;
 
-  let mainPrice = saldaoCalc.price;
-  let originalPrice = saldaoCalc.isSaldao
-    ? saldaoCalc.originalPrice
-    : product.originalPrice && product.originalPrice > product.price
-      ? product.originalPrice
-      : null;
-
-  if (!saldaoCalc.isSaldao && applicablePromo) {
-    mainPrice = applicablePromo.promoPrice;
-    originalPrice = applicablePromo.originalPrice;
-  }
-
-  const discountPercent = saldaoCalc.isSaldao
-    ? saldaoCalc.discountPercent
-    : applicablePromo
-      ? applicablePromo.campaign.discountType === "percentage"
-        ? applicablePromo.campaign.discountValue
-        : originalPrice
-          ? Math.round(((originalPrice - mainPrice) / originalPrice) * 100)
-          : 0
-      : originalPrice
-        ? Math.round(((originalPrice - mainPrice) / originalPrice) * 100)
-        : 0;
+  const discountPercent = effective.isPromotion || effective.isSaldao
+    ? effective.discountPercentVista
+    : effective.originalPrice && effective.originalPrice > effective.cartao
+      ? Math.round(((effective.originalPrice - effective.cartao) / effective.originalPrice) * 100)
+      : 0;
 
   const saldaoLabel = (
     saldaoConfig?.tagLabel?.trim() || "SALDÃO"
@@ -78,17 +65,6 @@ export const ProductBadges: React.FC<ProductBadgesProps> = ({
             <Layers className="w-3 h-3 stroke-[2.5]" />
             KIT ESPECIAL
           </span>
-        ) : saldaoCalc.isSaldao ? (
-          <span
-            style={saldaoCustomStyle}
-            className={`px-2 min-[390px]:px-2.5 py-0.5 min-[390px]:py-1 text-[9px] min-[390px]:text-[10px] font-black ${
-              !saldaoConfig?.tagColor
-                ? cardTokens.cornerBadgeSaldao
-                : "shadow-md shadow-black/20"
-            } rounded-full uppercase tracking-wider animate-pulse flex items-center gap-1`}
-          >
-            {saldaoBadgeText}
-          </span>
         ) : applicablePromo ? (
           <span
             style={promoCustomStyle}
@@ -99,6 +75,17 @@ export const ProductBadges: React.FC<ProductBadgesProps> = ({
             } rounded-full uppercase tracking-wider animate-bounce flex items-center gap-1`}
           >
             {promoLabelText}
+          </span>
+        ) : isSaldaoActive ? (
+          <span
+            style={saldaoCustomStyle}
+            className={`px-2 min-[390px]:px-2.5 py-0.5 min-[390px]:py-1 text-[9px] min-[390px]:text-[10px] font-black ${
+              !saldaoConfig?.tagColor
+                ? cardTokens.cornerBadgeSaldao
+                : "shadow-md shadow-black/20"
+            } rounded-full uppercase tracking-wider animate-pulse flex items-center gap-1`}
+          >
+            {saldaoBadgeText}
           </span>
         ) : discountPercent > 0 ? (
           <span
@@ -126,16 +113,6 @@ export const ProductBadges: React.FC<ProductBadgesProps> = ({
           Kit Especial
         </span>
       )}
-      {saldaoCalc.isSaldao && (
-        <span
-          style={saldaoCustomStyle}
-          className={`px-2 py-0.5 text-[9px] font-black ${
-            !saldaoConfig?.tagColor ? cardTokens.cornerBadgeSaldao : "shadow-xs"
-          } rounded-md uppercase`}
-        >
-          {saldaoBadgeText}
-        </span>
-      )}
       {applicablePromo && (
         <span
           style={promoCustomStyle}
@@ -148,7 +125,17 @@ export const ProductBadges: React.FC<ProductBadgesProps> = ({
           {promoLabelText}
         </span>
       )}
-      {discountPercent > 0 && !saldaoCalc.isSaldao && !applicablePromo && (
+      {isSaldaoActive && !applicablePromo && (
+        <span
+          style={saldaoCustomStyle}
+          className={`px-2 py-0.5 text-[9px] font-black ${
+            !saldaoConfig?.tagColor ? cardTokens.cornerBadgeSaldao : "shadow-xs"
+          } rounded-md uppercase`}
+        >
+          {saldaoBadgeText}
+        </span>
+      )}
+      {discountPercent > 0 && !isSaldaoActive && !applicablePromo && (
         <span
           className={`px-2 py-0.5 text-[9px] font-bold ${cardTokens.cornerBadgeDiscount} rounded-md uppercase`}
         >

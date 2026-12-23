@@ -19,6 +19,7 @@ import { orderService } from '../services/orderService';
 import { getProdutosMoblink, extractPrecoTabelaMoblink, extractPrecoVistaMoblink, extractPrecoCartaoMoblink, parseValor, extractSaldoLojaMoblink, sanitizeProductForFirestore, cleanUndefinedFields, filterProductsRequiringSync, hasProductChanged, extractClassificacaoCategoria, isIgnoredClassification } from '../services/moblinkProductsService';
 import { moblinkCategoriesService, normalizeCategoryName } from '../services/moblinkCategoriesService';
 import { cleanUndefinedProperties } from '../utils/cleanObject';
+import { resolveEffectiveProductPrices, resolveLiveProduct, resolvePriceForPaymentMethod } from '../utils/productPricing';
 import { API_ENDPOINTS } from '../services/api';
 import { 
   syncProductMediaToSupabase, 
@@ -1903,6 +1904,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [currentView, selectedProduct, selectedCategory, selectedSubcategory]);
 
   // Helper Cart Actions
+  // Mantém o produto com seu preço base de tabela; descontos (Campanhas, Saldão e Regra Global)
+  // são resolvidos dinamicamente em Cart, Checkout e createOrder para evitar duplo desconto ou preço congelado.
   const addToCart = (
     product: Product, 
     size: number | string,
@@ -1914,40 +1917,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       image?: string;
     }>
   ) => {
-    const isKit = Boolean(product.isKit || isKitProduct(product));
-    const saldaoCalc = isKit ? { isSaldao: false } : getSaldaoProductPrice(product, saldaoConfig);
-    const applicablePromo = isKit ? null : getApplicablePromotion(product, promotions);
-
-    let targetProduct: Product = product;
-
-    if (saldaoCalc.isSaldao) {
-      targetProduct = {
-        ...product,
-        price: (saldaoCalc as any).pricePrazo,
-        originalPrice: (saldaoCalc as any).originalPrice,
-        precoVista: (saldaoCalc as any).priceVista,
-        preco_vista: (saldaoCalc as any).priceVista,
-        precoCartao: (saldaoCalc as any).pricePrazo,
-        preco_cartao: (saldaoCalc as any).pricePrazo,
-        precoCrediario: (saldaoCalc as any).pricePrazo,
-        preco_crediario: (saldaoCalc as any).pricePrazo,
-      };
-    } else if (applicablePromo) {
-      const promoPrice = applicablePromo.promoPrice;
-      const priceVista = applicablePromo.priceVista ?? promoPrice;
-      const pricePrazo = applicablePromo.pricePrazo ?? promoPrice;
-      targetProduct = {
-        ...product,
-        price: pricePrazo,
-        originalPrice: applicablePromo.originalPrice,
-        precoVista: priceVista,
-        preco_vista: priceVista,
-        precoCartao: pricePrazo,
-        preco_cartao: pricePrazo,
-        precoCrediario: pricePrazo,
-        preco_crediario: pricePrazo,
-      };
-    }
+    const targetProduct: Product = resolveLiveProduct(product, products);
 
     setCart((prevCart) => {
       const existingIndex = prevCart.findIndex((item) => {
@@ -2404,24 +2374,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const targetItems = options?.overrideItems && options.overrideItems.length > 0 ? options.overrideItems : cart;
     const paymentMethod = options?.paymentMethod || 'Pix';
     
+    const priceCtx = { pricingConfig, saldaoConfig, promotions };
+
+    const getResolvedItemPricing = (item: any) => {
+      const liveProd = resolveLiveProduct(item.product, products);
+      return resolveEffectiveProductPrices(liveProd, priceCtx);
+    };
+
     const getCalculatedPrice = (item: any, pMethod: string) => {
-      const p = item.product;
-      if (pMethod === 'Pix') {
-        const pVista = p.precoVista ?? p.preco_vista ?? p.precoAvista ?? p.priceCash ?? p.pricePix;
-        return typeof pVista === 'number' && pVista > 0 ? pVista : (p.price > 0 ? Math.round(p.price * 0.9 * 100) / 100 : p.price);
-      } else if (pMethod === 'Cartão de Crédito' || pMethod === 'Cartão de Débito') {
-        const pCartao = p.precoCartao ?? p.preco_cartao ?? p.priceCard;
-        return typeof pCartao === 'number' && pCartao > 0 ? pCartao : (p.price > 0 ? Math.round(p.price * 0.9 * 100) / 100 : p.price);
-      } else {
-        return p.price; // Crediário / Default
-      }
+      const liveProd = resolveLiveProduct(item.product, products);
+      return resolvePriceForPaymentMethod(liveProd, pMethod, priceCtx);
     };
 
     const subtotal = targetItems.reduce((sum, item) => sum + getCalculatedPrice(item, paymentMethod) * item.quantity, 0);
     const originalSubtotal = targetItems.reduce((sum, item) => {
       const calcPrice = getCalculatedPrice(item, paymentMethod);
-      const origPrice = item.product.originalPrice && item.product.originalPrice > calcPrice 
-        ? item.product.originalPrice 
+      const effective = getResolvedItemPricing(item);
+      const refOriginal = effective.originalPrice ?? effective.tabela;
+      const origPrice = refOriginal && refOriginal > calcPrice
+        ? refOriginal
         : calcPrice;
       return sum + origPrice * item.quantity;
     }, 0);
@@ -2463,14 +2434,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           }))
         : undefined;
 
+      const unitPrice = getCalculatedPrice(item, paymentMethod);
+      const effective = getResolvedItemPricing(item);
+      const refOriginal = effective.originalPrice ?? effective.tabela;
       return {
         productId: item.product.id,
         name: item.product.name,
-        price: getCalculatedPrice(item, paymentMethod),
+        price: unitPrice,
         quantity: item.quantity,
         selectedSize: item.selectedSize,
         image: item.product.images?.[0] || item.product.foto_uri || NO_PHOTO_SVG,
-        originalPrice: item.product.originalPrice && item.product.originalPrice > getCalculatedPrice(item, paymentMethod) ? item.product.originalPrice : undefined,
+        originalPrice: refOriginal && refOriginal > unitPrice ? refOriginal : undefined,
         ...(isKit ? { isKit: true, kitComponents } : {})
       };
     });
